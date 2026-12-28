@@ -1,11 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
   isNonEventHeading,
+  isJunkEventTitle,
+  validateScrapedEvents,
   extractAge,
   classifyEventType,
   extractDate,
   formatDateStr,
 } from "@/scrapers/parse-utils";
+import type { ScrapedEvent } from "@/scrapers/base-scraper";
 
 // -----------------------------------------------
 // isNonEventHeading
@@ -40,6 +43,46 @@ describe("isNonEventHeading", () => {
     expect(isNonEventHeading("Spring Egg Hunt")).toBe(false);
     expect(isNonEventHeading("Summer Concert Series")).toBe(false);
     expect(isNonEventHeading("Storytime with Miss Jenny")).toBe(false);
+  });
+
+  it("flags junk navigation titles that were saved as events", () => {
+    expect(isNonEventHeading("Details")).toBe(true);
+    expect(isNonEventHeading("Venue")).toBe(true);
+    expect(isNonEventHeading("Location Map")).toBe(true);
+    expect(isJunkEventTitle("Details")).toBe(true);
+    expect(isJunkEventTitle("Venue")).toBe(true);
+    expect(isJunkEventTitle("Location Map")).toBe(true);
+  });
+});
+
+describe("validateScrapedEvents junk titles", () => {
+  const baseEvent = (name: string): ScrapedEvent => ({
+    name,
+    description: "A real looking description for this listing",
+    start_date: "2099-06-01",
+    end_date: null,
+    start_time: "10 AM",
+    end_time: null,
+    cost: null,
+    cost_min: null,
+    cost_max: null,
+    is_free: false,
+    pricing_notes: null,
+    age_range_min: null,
+    age_range_max: null,
+    event_type: "event",
+    categories: [],
+    source_url: "https://example.com/events",
+    image_url: null,
+  });
+
+  it("rejects Details, Venue, and Location Map before save", () => {
+    const result = validateScrapedEvents(
+      [baseEvent("Details"), baseEvent("Venue"), baseEvent("Location Map"), baseEvent("Spring Egg Hunt")],
+      "Atlanta Botanical Garden"
+    );
+    expect(result.valid.map((e) => e.name)).toEqual(["Spring Egg Hunt"]);
+    expect(result.rejected).toHaveLength(3);
   });
 });
 

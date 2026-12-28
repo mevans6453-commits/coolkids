@@ -3,27 +3,30 @@
  *
  * Orchestrates scraping across all venues using multiple strategies.
  * For each venue:
- * 1. Try preferred_strategy first (if set)
- * 2. If 0 results or error, auto-detect by trying ALL strategies
- * 3. First strategy that returns events wins
- * 4. Logs every attempt to scrape_runs table
+ * 1. Try preferred_strategy first (if set and free)
+ * 2. If 0 valid events survive validation, auto-detect remaining free strategies
+ * 3. First strategy that returns valid events wins
+ * 4. Logs every attempt to scrape_runs table, then records events_saved after write
  * 5. Updates venue.preferred_strategy with the winner
  */
 
-import { createClient } from "@supabase/supabase-js";
 import type { ScrapedEvent, VenueConfig } from "./base-scraper";
-import { ALL_STRATEGIES, getStrategy } from "./strategies";
+import { ALL_STRATEGIES, getStrategy, isPaidStrategy } from "./strategies";
 import { getAllVenueConfigs } from "./venues";
 import { validateScrapedEvents } from "./parse-utils";
+import { createServiceClient } from "@/lib/supabase/service";
+
+// High sanity cap so libraries/festivals can publish many events on one day,
+// while still blocking runaway parser noise.
+const MAX_EVENTS_PER_VENUE_PER_DAY = 50;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let _supabase: any = null;
 function getSupabase() {
   if (!_supabase) {
-    _supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
+    // Service role is required for scraper writes after RLS is tightened.
+    // Set SUPABASE_SERVICE_ROLE_KEY in Vercel (server-only).
+    _supabase = createServiceClient();
   }
   return _supabase;
 }
@@ -130,13 +133,15 @@ async function scrapeVenue(
   forceDetect: boolean
 ): Promise<VenueScrapeResult> {
   const attempts: StrategyAttempt[] = [];
+  const attemptRunIds = new Map<string, string>();
   let winningStrategy: string | null = null;
   let winningEvents: ScrapedEvent[] = [];
 
   console.log(`[Engine] Scraping: ${config.venue_name}`);
 
-  // Step 1: Try preferred strategy (unless force-detecting)
-  if (!forceDetect && config.preferred_strategy) {
+  // Step 1: Try preferred strategy (unless force-detecting).
+  // Paid preferred strategies are skipped so we never call Firecrawl/Apify.
+  if (!forceDetect && config.preferred_strategy && !isPaidStrategy(config.preferred_strategy)) {
     const preferred = getStrategy(config.preferred_strategy);
     if (preferred && preferred.canAttempt(config.scrape_url)) {
       console.log(`[Engine]   Trying preferred: ${preferred.name}`);
@@ -148,32 +153,28 @@ async function scrapeVenue(
           preferred.name
         );
         const durationMs = Date.now() - startMs;
+        const eventsFound = result.events.length;
+        const validCount = eventsFound > 0
+          ? validateScrapedEvents(result.events, config.venue_name).valid.length
+          : 0;
 
-        if (result.events.length > 0) {
+        const attempt: StrategyAttempt = {
+          strategy: preferred.name,
+          events_found: eventsFound,
+          events_saved: 0,
+          duration_ms: durationMs,
+          status: result.error ? "error" : validCount > 0 ? "success" : "empty",
+          error_message: result.error,
+        };
+        attempts.push(attempt);
+        const runId = await logScrapeRun(config.venue_id, attempt);
+        if (runId) attemptRunIds.set(preferred.name, runId);
+
+        if (validCount > 0) {
           winningStrategy = preferred.name;
           winningEvents = result.events;
-
-          const attempt: StrategyAttempt = {
-            strategy: preferred.name,
-            events_found: result.events.length,
-            events_saved: 0,
-            duration_ms: durationMs,
-            status: "success",
-            error_message: null,
-          };
-          attempts.push(attempt);
-          await logScrapeRun(config.venue_id, attempt);
-        } else {
-          const attempt: StrategyAttempt = {
-            strategy: preferred.name,
-            events_found: 0,
-            events_saved: 0,
-            duration_ms: durationMs,
-            status: result.error ? "error" : "empty",
-            error_message: result.error,
-          };
-          attempts.push(attempt);
-          await logScrapeRun(config.venue_id, attempt);
+        } else if (eventsFound > 0) {
+          console.log(`[Engine]   ${preferred.name} found ${eventsFound} raw but 0 survived validation — falling back...`);
         }
       } catch (err) {
         const attempt: StrategyAttempt = {
@@ -185,9 +186,12 @@ async function scrapeVenue(
           error_message: err instanceof Error ? err.message : String(err),
         };
         attempts.push(attempt);
-        await logScrapeRun(config.venue_id, attempt);
+        const runId = await logScrapeRun(config.venue_id, attempt);
+        if (runId) attemptRunIds.set(preferred.name, runId);
       }
     }
+  } else if (!forceDetect && isPaidStrategy(config.preferred_strategy)) {
+    console.log(`[Engine]   Skipping disabled paid preferred strategy: ${config.preferred_strategy}`);
   }
 
   // Step 2: Auto-detect if no winner yet
@@ -232,7 +236,8 @@ async function scrapeVenue(
           error_message: result.error,
         };
         attempts.push(attempt);
-        await logScrapeRun(config.venue_id, attempt);
+        const runId = await logScrapeRun(config.venue_id, attempt);
+        if (runId) attemptRunIds.set(strategy.name, runId);
 
         if (validCount > 0) {
           winningStrategy = strategy.name;
@@ -251,7 +256,8 @@ async function scrapeVenue(
           error_message: err instanceof Error ? err.message : String(err),
         };
         attempts.push(attempt);
-        await logScrapeRun(config.venue_id, attempt);
+        const runId = await logScrapeRun(config.venue_id, attempt);
+        if (runId) attemptRunIds.set(strategy.name, runId);
       }
     }
   }
@@ -296,8 +302,16 @@ async function scrapeVenue(
       eventsSaved = await saveEvents(config.venue_id, validation.valid);
     }
 
-    // Update preferred_strategy if it changed
-    if (winningStrategy && winningStrategy !== config.preferred_strategy) {
+    // Record the real saved count after the write, not before.
+    if (winningStrategy) {
+      const winningAttempt = attempts.find((a) => a.strategy === winningStrategy);
+      if (winningAttempt) winningAttempt.events_saved = eventsSaved;
+      const runId = attemptRunIds.get(winningStrategy);
+      if (runId) await updateScrapeRunSaved(runId, eventsSaved);
+    }
+
+    // Update preferred_strategy if it changed (never persist a paid strategy)
+    if (winningStrategy && winningStrategy !== config.preferred_strategy && !isPaidStrategy(winningStrategy)) {
       await updatePreferredStrategy(config.venue_id, winningStrategy);
       console.log(`[Engine]   Updated preferred_strategy to: ${winningStrategy}`);
     }
@@ -407,8 +421,8 @@ async function buildVenueConfigs(venueIds?: string[]): Promise<VenueConfig[]> {
 // Database operations
 // -----------------------------------------------
 
-async function logScrapeRun(venueId: string, attempt: StrategyAttempt): Promise<void> {
-  const { error } = await getSupabase().from("scrape_runs").insert({
+async function logScrapeRun(venueId: string, attempt: StrategyAttempt): Promise<string | null> {
+  const { data, error } = await getSupabase().from("scrape_runs").insert({
     venue_id: venueId,
     strategy: attempt.strategy,
     events_found: attempt.events_found,
@@ -416,10 +430,23 @@ async function logScrapeRun(venueId: string, attempt: StrategyAttempt): Promise<
     status: attempt.status,
     error_message: attempt.error_message,
     duration_ms: attempt.duration_ms,
-  });
+  }).select("id").single();
 
   if (error) {
     console.error(`[Engine] Failed to log scrape run: ${error.message}`);
+    return null;
+  }
+  return data?.id ?? null;
+}
+
+async function updateScrapeRunSaved(runId: string, eventsSaved: number): Promise<void> {
+  const { error } = await getSupabase()
+    .from("scrape_runs")
+    .update({ events_saved: eventsSaved })
+    .eq("id", runId);
+
+  if (error) {
+    console.error(`[Engine] Failed to update scrape run saved count: ${error.message}`);
   }
 }
 
@@ -457,10 +484,9 @@ async function saveEvents(venueId: string, events: ScrapedEvent[]): Promise<numb
       .eq("start_date", event.start_date)
       .limit(1);
 
-    // Check 2: Same venue + same date but different name (fuzzy dedup)
-    // Allow up to 5 events per venue per day (e.g. library programs, museum activities)
-    // but skip if the venue already has 5+ events on this date (likely parser noise)
-    let dateMatchId: string | null = null;
+    // Check 2: Same venue + same date but different name.
+    // Allow many events per venue per day (libraries, festivals) and only
+    // skip inserts that would exceed a high sanity cap.
     if (!existing || existing.length === 0) {
       const { data: dateMatch } = await getSupabase()
         .from("events")
@@ -468,10 +494,9 @@ async function saveEvents(venueId: string, events: ScrapedEvent[]): Promise<numb
         .eq("venue_id", venueId)
         .eq("start_date", event.start_date)
         .eq("status", "published");
-      
-      if (dateMatch && dateMatch.length >= 5) {
-        // 5+ events on the same date is suspicious — likely parser noise
-        console.log(`  [DB] Skipped duplicate: "${event.name}" — venue already has ${dateMatch.length} events on ${event.start_date}`);
+
+      if (dateMatch && dateMatch.length >= MAX_EVENTS_PER_VENUE_PER_DAY) {
+        console.log(`  [DB] Skipped: "${event.name}" — venue already has ${dateMatch.length} events on ${event.start_date} (sanity cap ${MAX_EVENTS_PER_VENUE_PER_DAY})`);
         continue;
       }
     }

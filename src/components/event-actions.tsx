@@ -130,18 +130,15 @@ export default function EventActions({ event, onHide }: Props) {
         report_reason: reason.trim(),
       });
 
-      // Check if 3+ users have now reported this event
-      const { count } = await supabase
-        .from("user_event_interactions")
-        .select("*", { count: "exact", head: true })
-        .eq("event_id", event.id)
-        .eq("interaction_type", "not_for_kids_report");
-
-      if (count && count >= 3) {
-        await supabase
-          .from("events")
-          .update({ event_type: "not_for_kids", not_for_kids_reason: reason.trim() })
-          .eq("id", event.id);
+      // Ask the server to flag the event once 3 users have reported it.
+      // Public clients no longer update events directly.
+      const flagResponse = await fetch("/api/events/flag-not-for-kids", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ eventId: event.id, reason: reason.trim() }),
+      });
+      const flagResult = await flagResponse.json().catch(() => null);
+      if (flagResult?.flagged) {
         onHide?.(event.id);
       }
 
