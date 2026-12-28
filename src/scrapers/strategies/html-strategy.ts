@@ -54,7 +54,7 @@ export const htmlStrategy: ScrapeStrategy = {
 };
 
 /** Parse HTML for events using a two-pass approach */
-async function parseHtmlForEvents(
+export async function parseHtmlForEvents(
   html: string,
   defaultCategories: string[],
   scrapeUrl?: string,

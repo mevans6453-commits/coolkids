@@ -28,6 +28,8 @@ export type VenueFetchContext = {
   fetchedUrls: string[];
   getPage: () => Promise<FetchedResource>;
   fetchUrl: (url: string, accept?: string) => Promise<FetchedResource>;
+  /** Replace the cached venue page with Playwright-rendered HTML. */
+  setRenderedPage: (html: string, url?: string) => void;
 };
 
 export function createVenueFetchContext(
@@ -59,6 +61,17 @@ export function createVenueFetchContext(
     return page;
   };
 
+  const setRenderedPage = (html: string, url?: string) => {
+    page = {
+      ok: true,
+      status: 200,
+      url: url || scrapeUrl,
+      contentType: "text/html",
+      text: html,
+      error: null,
+    };
+  };
+
   return {
     scrapeUrl,
     get page() {
@@ -70,6 +83,7 @@ export function createVenueFetchContext(
     fetchedUrls,
     getPage,
     fetchUrl,
+    setRenderedPage,
   };
 }
 

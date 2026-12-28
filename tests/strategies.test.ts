@@ -3,7 +3,15 @@ import { ALL_STRATEGIES, getStrategy, isPaidStrategy, PAID_STRATEGY_NAMES } from
 
 describe("active scraper strategies", () => {
   it("tries free structured feeds before the HTML fallback", () => {
-    expect(ALL_STRATEGIES.map((s) => s.name)).toEqual(["tribe", "jsonld", "ical", "rss", "html"]);
+    expect(ALL_STRATEGIES.map((s) => s.name)).toEqual([
+      "tribe",
+      "jsonld",
+      "ical",
+      "rss",
+      "html",
+      "playwright",
+      "llm-fallback",
+    ]);
   });
 
   it("does not resolve paid strategies for preferred_strategy lookups", () => {

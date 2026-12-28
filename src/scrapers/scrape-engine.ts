@@ -11,11 +11,13 @@
  */
 
 import type { ScrapedEvent, VenueConfig } from "./base-scraper";
-import { ALL_STRATEGIES, getStrategy, isPaidStrategy, STRUCTURED_STRATEGY_NAMES } from "./strategies";
+import { ALL_STRATEGIES, getStrategy, isPaidStrategy, LAST_RESORT_STRATEGY_NAMES, STRUCTURED_STRATEGY_NAMES } from "./strategies";
 import { validateScrapedEvents } from "./parse-utils";
 import { createServiceClient } from "@/lib/supabase/service";
 import { createVenueFetchContext, type VenueFetchContext } from "./fetch-context";
 import { mergeVenueConfigs, venueMatchesQuery, type DbVenueRow } from "./venue-configs";
+import { closePlaywrightBrowser } from "./strategies/playwright-strategy";
+import { getLlmRunSummary, resetLlmRunBudget } from "./strategies/llm-fallback-strategy";
 
 // High sanity cap so libraries/festivals can publish many events on one day,
 // while still blocking runaway parser noise.
@@ -99,6 +101,8 @@ export async function runScrapeAll(
   });
   const dryRun = Boolean(options.dryRun);
   const detect = options.forceDetect ?? forceDetect;
+  if (dryRun) process.env.COOLKIDS_SCRAPE_DRY_RUN = "1";
+  resetLlmRunBudget();
 
   console.log(`\n=== Starting multi-strategy scrape: ${configs.length} venues ===\n`);
 
@@ -108,27 +112,37 @@ export async function runScrapeAll(
   let successful = 0;
   let failed = 0;
 
-  for (const config of configs) {
-    const result = await scrapeVenue(config, detect, dryRun);
-    results.push(result);
+  try {
+    for (const config of configs) {
+      const result = await scrapeVenue(config, detect, dryRun);
+      results.push(result);
 
-    if (result.events_found > 0) {
-      successful++;
-      totalEventsFound += result.events_found;
-      totalEventsSaved += result.events_saved;
-    } else {
-      failed++;
+      if (result.events_found > 0) {
+        successful++;
+        totalEventsFound += result.events_found;
+        totalEventsSaved += result.events_saved;
+      } else {
+        failed++;
+      }
+
+      // Polite delay between venues
+      await new Promise((resolve) => setTimeout(resolve, 2000));
     }
-
-    // Polite delay between venues
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+  } finally {
+    await closePlaywrightBrowser();
+    if (dryRun) delete process.env.COOLKIDS_SCRAPE_DRY_RUN;
   }
 
   const finishedAt = new Date().toISOString();
+  const llmSummary = getLlmRunSummary();
 
   console.log(`\n=== Multi-strategy scrape complete ===`);
   console.log(`  Venues: ${successful} with events, ${failed} empty/failed`);
-  console.log(`  Events: ${totalEventsFound} found, ${totalEventsSaved} saved\n`);
+  console.log(`  Events: ${totalEventsFound} found, ${totalEventsSaved} saved`);
+  if (llmSummary.calls > 0) {
+    console.log(`  LLM fallback: ${llmSummary.calls} calls, estimated $${llmSummary.estimatedSpendUsd.toFixed(4)}`);
+  }
+  console.log("");
 
   return {
     started_at: startedAt,
@@ -159,13 +173,13 @@ async function scrapeVenue(
 
   console.log(`[Engine] Scraping: ${config.venue_name}`);
 
-  // If the last winner was HTML, still try structured feeds first.
-  // HTML remains the fallback when Tribe/JSON-LD/iCal/RSS find nothing.
-  const preferredIsHtml = config.preferred_strategy === "html";
+  // If the last winner was HTML, Playwright, or the LLM fallback, still try
+  // structured feeds first. Those last-resort strategies stay available later.
+  const preferredIsLastResort = LAST_RESORT_STRATEGY_NAMES.includes(config.preferred_strategy || "");
 
   // Step 1: Try preferred strategy (unless force-detecting).
   // Paid preferred strategies are skipped so we never call Firecrawl/Apify.
-  if (!forceDetect && !preferredIsHtml && config.preferred_strategy && !isPaidStrategy(config.preferred_strategy)) {
+  if (!forceDetect && !preferredIsLastResort && config.preferred_strategy && !isPaidStrategy(config.preferred_strategy)) {
     const preferred = getStrategy(config.preferred_strategy);
     if (preferred && preferred.canAttempt(config.scrape_url)) {
       console.log(`[Engine]   Trying preferred: ${preferred.name}`);
@@ -234,7 +248,11 @@ async function scrapeVenue(
       console.log(`[Engine]   Trying: ${strategy.name}`);
       const startMs = Date.now();
       // Chromium needs more time (JS rendering)
-      const timeout = strategy.name === "apify-chromium" ? 120000 : 30000;
+      const timeout =
+        strategy.name === "playwright" ? 60000 :
+        strategy.name === "llm-fallback" ? 45000 :
+        strategy.name === "apify-chromium" ? 120000 :
+        30000;
 
       try {
         const result = await withRetry(

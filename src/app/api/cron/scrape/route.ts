@@ -8,6 +8,7 @@
  * - Rotates through active venues in least-recently-scraped order
  * - Same rotation on weekdays and Sundays
  * - Free strategies only (tribe, jsonld, ical, rss, html)
+ * - Playwright and the optional LLM fallback run only in GitHub Actions / CLI
  *
  * Usage:
  *   GET /api/cron/scrape (triggered by Vercel Cron with Authorization header)

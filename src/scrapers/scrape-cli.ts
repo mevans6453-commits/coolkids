@@ -66,6 +66,10 @@ export function scrapeCliHelp(): string {
     "Required environment:",
     "  NEXT_PUBLIC_SUPABASE_URL",
     "  SUPABASE_SERVICE_ROLE_KEY",
+    "",
+    "Optional environment:",
+    "  ANTHROPIC_API_KEY   Enables the Claude Haiku fallback after free strategies",
+    "  LLM_MODEL           Defaults to claude-haiku-5-5",
   ].join("\n");
 }
 

@@ -34,7 +34,7 @@ concurrency:
 jobs:
   scrape:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -47,6 +47,15 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-1.57.0
+
+      - name: Install Playwright Chromium
+        run: npx --yes playwright@1.57.0 install --with-deps chromium
 
       - name: Choose scrape tier
         id: tier
@@ -70,6 +79,8 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          LLM_MODEL: ${{ vars.LLM_MODEL }}
         run: |
           args=(--tier="${{ steps.tier.outputs.tier }}")
           if [ -n "${{ steps.tier.outputs.venue }}" ]; then
