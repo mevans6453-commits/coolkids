@@ -4,6 +4,7 @@
  */
 
 import type { ScrapedEvent } from "./base-scraper";
+import { currentYearInNewYork, formatYmd, todayInNewYork } from "./timezone";
 
 // -----------------------------------------------
 // Event heading filter
@@ -149,8 +150,7 @@ export function extractDate(
     const month = monthNames[shortMatch[2].toLowerCase()];
     const day = parseInt(shortMatch[1]);
     if (month !== undefined && day >= 1 && day <= 31) {
-      const date = new Date(currentYear, month, day);
-      return { start_date: date.toISOString().split("T")[0], end_date: null };
+      return { start_date: formatYmd(currentYear, month, day), end_date: null };
     }
   }
 
@@ -178,8 +178,7 @@ export function extractDate(
     const month = monthNames[revShortMatch[1].toLowerCase()];
     const day = parseInt(revShortMatch[2]);
     if (month !== undefined && day >= 1 && day <= 31) {
-      const date = new Date(currentYear, month, day);
-      return { start_date: date.toISOString().split("T")[0], end_date: null };
+      return { start_date: formatYmd(currentYear, month, day), end_date: null };
     }
   }
 
@@ -483,7 +482,7 @@ export function parseEventsFromMarkdown(
   defaultCategories: string[]
 ): ScrapedEvent[] {
   const events: ScrapedEvent[] = [];
-  const currentYear = new Date().getFullYear();
+  const currentYear = currentYearInNewYork();
 
   const sections = markdown.split(/(?=###?\s)/);
 
@@ -570,7 +569,7 @@ function parseWordPressCalendarLinks(
   defaultCategories: string[],
   currentYear: number
 ): ScrapedEvent[] {
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayInNewYork();
   // Match: [Event Name](url?occurrence=YYYY-MM-DD)
   const linkPattern = /\[([^\]]+)\]\((https?:\/\/[^)]*[?&]occurrence=(\d{4}-\d{2}-\d{2})[^)]*)\)/g;
   
@@ -655,7 +654,7 @@ export function validateScrapedEvents(
   events: ScrapedEvent[],
   venueName: string
 ): ValidationResult {
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayInNewYork();
   const valid: ScrapedEvent[] = [];
   const rejected: { event: ScrapedEvent; reason: string }[] = [];
 
@@ -941,6 +940,5 @@ export function formatDateStr(monthName: string, day: number, year: number): str
     july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
   };
   const month = monthNames[monthName.toLowerCase()];
-  const date = new Date(year, month, day);
-  return date.toISOString().split("T")[0];
+  return formatYmd(year, month, day);
 }

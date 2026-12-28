@@ -18,26 +18,26 @@ import {
   isNonEventHeading,
   stripHtml,
 } from "../parse-utils";
-
-const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+import { createVenueFetchContext } from "../fetch-context";
+import { parseJsonLdEvents } from "./jsonld-strategy";
+import { currentYearInNewYork, parseIsoEventDateTime } from "../timezone";
+import { resolveUrl as resolveAgainstBase } from "../feed-discovery";
 
 export const htmlStrategy: ScrapeStrategy = {
   name: "html",
 
   canAttempt: () => true, // Any URL serves HTML
 
-  async scrape(config): Promise<StrategyResult> {
+  async scrape(config, context): Promise<StrategyResult> {
     try {
-      const response = await fetch(config.scrape_url, {
-        headers: { "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(15000),
-      });
+      const ctx = context || createVenueFetchContext(config.scrape_url);
+      const page = await ctx.getPage();
 
-      if (!response.ok) {
-        return { events: [], error: `HTTP ${response.status}` };
+      if (!page.ok) {
+        return { events: [], error: page.error || `HTTP ${page.status}` };
       }
 
-      const html = await response.text();
+      const html = page.text;
 
       // Use custom parser if venue config provides one
       if (config.parseEvents) {
@@ -45,7 +45,7 @@ export const htmlStrategy: ScrapeStrategy = {
         return { events, error: null };
       }
 
-      const events = await parseHtmlForEvents(html, config.default_categories, config.scrape_url);
+      const events = await parseHtmlForEvents(html, config.default_categories, config.scrape_url, ctx);
       return { events, error: null };
     } catch (err) {
       return { events: [], error: err instanceof Error ? err.message : String(err) };
@@ -54,8 +54,13 @@ export const htmlStrategy: ScrapeStrategy = {
 };
 
 /** Parse HTML for events using a two-pass approach */
-async function parseHtmlForEvents(html: string, defaultCategories: string[], scrapeUrl?: string): Promise<ScrapedEvent[]> {
-  const currentYear = new Date().getFullYear();
+async function parseHtmlForEvents(
+  html: string,
+  defaultCategories: string[],
+  scrapeUrl?: string,
+  context?: ReturnType<typeof createVenueFetchContext>
+): Promise<ScrapedEvent[]> {
+  const currentYear = currentYearInNewYork();
   const events: ScrapedEvent[] = [];
 
   // Pass 1: Extract structured date elements from <time datetime="...">
@@ -127,7 +132,7 @@ async function parseHtmlForEvents(html: string, defaultCategories: string[], scr
   // Handles sites like etowahmill.com where /events is just navigation
   // and real data lives on /event/denimfest, /event/wildlife-expo, etc.
   if (events.length === 0 && scrapeUrl) {
-    const subPageEvents = await followEventLinks(html, scrapeUrl, defaultCategories);
+    const subPageEvents = await followEventLinks(html, scrapeUrl, defaultCategories, context);
     events.push(...subPageEvents);
   }
 
@@ -138,7 +143,8 @@ async function parseHtmlForEvents(html: string, defaultCategories: string[], scr
 async function followEventLinks(
   indexHtml: string,
   scrapeUrl: string,
-  defaultCategories: string[]
+  defaultCategories: string[],
+  context?: ReturnType<typeof createVenueFetchContext>
 ): Promise<ScrapedEvent[]> {
   const events: ScrapedEvent[] = [];
 
@@ -199,26 +205,25 @@ async function followEventLinks(
     const toFetch = eventUrls.slice(0, 10);
     for (const url of toFetch) {
       try {
-        const resp = await fetch(url, {
-          headers: { "User-Agent": USER_AGENT },
-          signal: AbortSignal.timeout(10000),
-        });
+        const resp = context
+          ? await context.fetchUrl(url)
+          : await createVenueFetchContext(url).getPage();
         if (!resp.ok) continue;
 
-        const subHtml = await resp.text();
-        const currentYear = new Date().getFullYear();
+        const subHtml = resp.text;
+        const currentYear = currentYearInNewYork();
 
         // Extract event data from the sub-page
         // Try JSON-LD first (many CMS embed structured data on event pages)
-        const jsonLdEvent = extractJsonLdEvent(subHtml);
-        if (jsonLdEvent) {
-          events.push({ ...jsonLdEvent, categories: [...defaultCategories] });
-          console.log(`  [HTML] Sub-page JSON-LD: "${jsonLdEvent.name}" (${url})`);
+        const jsonLdEvents = parseJsonLdEvents(subHtml, defaultCategories, url);
+        if (jsonLdEvents.length > 0) {
+          events.push(...jsonLdEvents);
+          console.log(`  [HTML] Sub-page JSON-LD: "${jsonLdEvents[0].name}" (${url})`);
           continue;
         }
 
         // Fall back to heading-based extraction
-        const subEvents = await parseHtmlForEvents(subHtml, defaultCategories);
+        const subEvents = await parseHtmlForEvents(subHtml, defaultCategories, url, context);
         if (subEvents.length > 0) {
           for (const e of subEvents) {
             e.source_url = url;
@@ -244,73 +249,6 @@ async function followEventLinks(
   } catch { /* URL parsing error */ }
 
   return events;
-}
-
-/** Try to extract a single event from JSON-LD on a page */
-function extractJsonLdEvent(html: string): ScrapedEvent | null {
-  const jsonLdRegex = /<script[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  let match;
-  while ((match = jsonLdRegex.exec(html)) !== null) {
-    try {
-      const data = JSON.parse(match[1]);
-      const items = Array.isArray(data) ? data : [data];
-      for (const item of items) {
-        if (item["@type"] === "Event" && item.name && item.startDate) {
-          const startDate = item.startDate.split("T")[0];
-          const endDate = item.endDate ? item.endDate.split("T")[0] : null;
-
-          // Extract time
-          let startTime: string | null = null;
-          let endTime: string | null = null;
-          if (item.startDate.includes("T")) {
-            const t = item.startDate.split("T")[1];
-            if (t) {
-              const [h, m] = t.split(":");
-              const hr = parseInt(h);
-              const period = hr >= 12 ? "PM" : "AM";
-              const h12 = hr === 0 ? 12 : hr > 12 ? hr - 12 : hr;
-              startTime = `${h12}:${m.slice(0, 2)} ${period}`;
-            }
-          }
-
-          // Extract cost from offers
-          let cost: string | null = null;
-          let costMin: number | null = null;
-          let isFree = false;
-          if (item.offers) {
-            const offers = Array.isArray(item.offers) ? item.offers : [item.offers];
-            const prices = offers.map((o: any) => parseFloat(o.price)).filter((p: number) => !isNaN(p));
-            if (prices.length > 0) {
-              costMin = Math.min(...prices);
-              cost = costMin === 0 ? "Free" : `$${costMin}`;
-              isFree = costMin === 0;
-            }
-          }
-
-          return {
-            name: item.name,
-            description: item.description?.slice(0, 500) || null,
-            start_date: startDate,
-            end_date: endDate,
-            start_time: startTime,
-            end_time: endTime,
-            cost,
-            cost_min: costMin,
-            cost_max: null,
-            is_free: isFree,
-            pricing_notes: null,
-            age_range_min: null,
-            age_range_max: null,
-            event_type: classifyEventType(item.name, item.description || "", startDate, endDate),
-            categories: [],
-            source_url: item.url || null,
-            image_url: typeof item.image === "string" ? item.image : item.image?.url || null,
-          };
-        }
-      }
-    } catch { continue; }
-  }
-  return null;
 }
 
 /** Extract event info from OG/meta tags as last resort */
@@ -359,22 +297,12 @@ function extractTimeElements(html: string): TimeElement[] {
   let match;
   while ((match = regex.exec(html)) !== null) {
     const dt = match[1];
-    const dateMatch = dt.match(/(\d{4}-\d{2}-\d{2})/);
-    const timeMatch = dt.match(/T(\d{2}):(\d{2})/);
-
-    let timeStr: string | null = null;
-    if (timeMatch) {
-      const h = parseInt(timeMatch[1]);
-      const m = timeMatch[2];
-      const period = h >= 12 ? "PM" : "AM";
-      const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-      timeStr = m === "00" ? `${h12} ${period}` : `${h12}:${m} ${period}`;
-    }
+    const parsed = parseIsoEventDateTime(dt);
 
     results.push({
       datetime: dt,
-      date: dateMatch ? dateMatch[1] : null,
-      time: timeStr,
+      date: parsed?.date || null,
+      time: parsed?.time || null,
     });
   }
   return results;
@@ -431,17 +359,9 @@ function findNearbyDate(
 
 /** Resolve URLs — handle relative paths, skip data/javascript URLs */
 function resolveUrl(url: string, baseUrl?: string): string | null {
-  if (url.startsWith("data:") || url.startsWith("javascript:") || url.startsWith("#")) {
-    return null;
+  if (!baseUrl) {
+    if (url.startsWith("data:") || url.startsWith("javascript:") || url.startsWith("#")) return null;
+    return url;
   }
-  // Relative URL — prepend base domain
-  if (url.startsWith("/") && baseUrl) {
-    try {
-      const base = new URL(baseUrl);
-      return `${base.origin}${url}`;
-    } catch {
-      return url;
-    }
-  }
-  return url;
+  return resolveAgainstBase(url, baseUrl);
 }

@@ -7,7 +7,7 @@
  * Strategy:
  * - Rotates through active venues in least-recently-scraped order
  * - Same rotation on weekdays and Sundays
- * - Free strategies only (jsonld, ical, rss, html)
+ * - Free strategies only (tribe, jsonld, ical, rss, html)
  *
  * Usage:
  *   GET /api/cron/scrape (triggered by Vercel Cron with Authorization header)

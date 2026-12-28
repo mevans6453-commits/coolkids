@@ -6,6 +6,7 @@
  * Firecrawl currently returns 410 ENDPOINT_REMOVED and Apify returns 401.
  */
 
+import { tribeStrategy } from "./tribe-strategy";
 import { jsonldStrategy } from "./jsonld-strategy";
 import { icalStrategy } from "./ical-strategy";
 import { rssStrategy } from "./rss-strategy";
@@ -28,11 +29,14 @@ export const PAID_STRATEGY_NAMES = DISABLED_PAID_STRATEGIES.map((s) => s.name);
 
 // Order matters: try free/reliable strategies first. Paid fallbacks are off.
 export const ALL_STRATEGIES: ScrapeStrategy[] = [
-  jsonldStrategy,           // #1 Most structured, most reliable when present
-  icalStrategy,             // #2 Standard calendar format, very reliable
-  rssStrategy,              // #3 Standard feed format
-  htmlStrategy,             // #4 Free, no API needed, works on many sites
+  tribeStrategy,            // #1 WordPress Events Calendar REST API
+  jsonldStrategy,           // #2 Schema.org JSON-LD
+  icalStrategy,             // #3 iCal feeds, including discovered .ics
+  rssStrategy,              // #4 RSS/Atom feeds, including LibCal
+  htmlStrategy,             // #5 HTML fallback
 ];
+
+export const STRUCTURED_STRATEGY_NAMES = ["tribe", "jsonld", "ical", "rss"];
 
 export function isPaidStrategy(name: string | null | undefined): boolean {
   return !!name && PAID_STRATEGY_NAMES.includes(name);

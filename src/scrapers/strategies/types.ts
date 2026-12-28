@@ -3,6 +3,7 @@
  */
 
 import type { ScrapedEvent, VenueConfig } from "../base-scraper";
+import type { VenueFetchContext } from "../fetch-context";
 
 export type StrategyResult = {
   events: ScrapedEvent[];
@@ -15,5 +16,5 @@ export type ScrapeStrategy = {
   /** Quick check: is this strategy worth trying for this URL? */
   canAttempt: (url: string) => boolean;
   /** Execute the scrape — return events or an error */
-  scrape: (config: VenueConfig) => Promise<StrategyResult>;
+  scrape: (config: VenueConfig, context?: VenueFetchContext) => Promise<StrategyResult>;
 };
