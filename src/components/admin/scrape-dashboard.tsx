@@ -269,23 +269,30 @@ export default function ScrapeDashboard({ venues, scrapeRuns, events, suggestion
       if (match) venueId = match.id;
     }
 
-    // Create the event in the events table
+    if (!venueId) {
+      alert("Please assign a venue before approving this event.");
+      return;
+    }
+
+    // Create the event in the events table (events.start_time, not time_text)
     const { error } = await supabase.from("events").insert({
       name: suggestion.event_name,
       venue_id: venueId,
       start_date: suggestion.event_date || new Date().toISOString().split("T")[0],
-      time_text: suggestion.event_time || null,
+      start_time: suggestion.event_time || null,
       cost: suggestion.cost || null,
       description: suggestion.description || null,
       source_url: suggestion.event_url || null,
       status: "published",
       event_type: "event",
     });
-    if (!error) {
-      await supabase.from("event_suggestions").delete().eq("id", suggestion.id);
-      setDismissedSuggestions(prev => new Set(prev).add(suggestion.id));
-      router.refresh();
+    if (error) {
+      alert("Could not approve event: " + error.message);
+      return;
     }
+    await supabase.from("event_suggestions").delete().eq("id", suggestion.id);
+    setDismissedSuggestions(prev => new Set(prev).add(suggestion.id));
+    router.refresh();
   }
 
   const pendingVenueSuggestions = suggestions.filter(s => !dismissedSuggestions.has(s.id));

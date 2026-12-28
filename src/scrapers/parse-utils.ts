@@ -9,8 +9,32 @@ import type { ScrapedEvent } from "./base-scraper";
 // Event heading filter
 // -----------------------------------------------
 
+/** Exact navigation labels that venues publish as headings but are never events. */
+export const JUNK_EVENT_TITLES = new Set([
+  "details",
+  "venue",
+  "location map",
+  "location",
+  "map",
+  "more details",
+  "view details",
+  "event details",
+  "see details",
+  "learn more",
+  "read more",
+  "get directions",
+  "view map",
+  "directions",
+]);
+
+export function isJunkEventTitle(name: string): boolean {
+  return JUNK_EVENT_TITLES.has(name.trim().toLowerCase());
+}
+
 /** Check if a heading is NOT an event (e.g., "Become a Member", "Get Tickets") */
 export function isNonEventHeading(name: string): boolean {
+  if (isJunkEventTitle(name)) return true;
+
   // If heading looks like a date (e.g. "April 1st", "March 20th"), it IS event-related
   if (/^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?$/i.test(name.trim())) {
     return false;
@@ -650,6 +674,12 @@ export function validateScrapedEvents(
       continue;
     }
 
+    // 1b. Exact junk navigation titles ("Details", "Venue", "Location Map")
+    if (isJunkEventTitle(name)) {
+      rejected.push({ event: e, reason: `Junk navigation title: "${name}"` });
+      continue;
+    }
+
     // 2. Name is really a date ("Saturday, March 14, 2026", "April 1st", "December 2020")
     //    But try to rescue by extracting real name from description first
     const looksLikeDate =
@@ -694,6 +724,9 @@ export function validateScrapedEvents(
       /^your\s+guide/i, /^reserve\s+/i, /^additional\s+links$/i,
       /^quick\s*(navigation|links)$/i, /^presented\s+by$/i,
       /^events\s+for\s+/i, /^(january|february|march|april|may|june|july|august|september|october|november|december)\s+\d{4}\s*$/i,
+      /^details$/i, /^venue$/i, /^location(\s*map)?$/i, /^map$/i,
+      /^(more|view|see|event)\s*details$/i, /^(learn|read)\s*more$/i,
+      /^(get\s*)?directions$/i, /^view\s*map$/i,
     ];
     if (pageTitlePatterns.some((p) => p.test(lower))) {
       rejected.push({ event: e, reason: `Page title/nav/ad: "${name}"` });
