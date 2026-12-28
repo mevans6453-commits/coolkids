@@ -1,13 +1,10 @@
 /**
- * Venue Configs Index — exports all venue scrape configurations.
- * 
- * Each venue has a config that tells the scraper:
- * - Where to find events (URL)
- * - Which scraper engine to use (apify, firecrawl, manual)
- * - What default categories to apply
- * - Optional custom parsing logic
- * 
- * To add a new venue, create a config object and add it to the array below.
+ * Optional venue scrape hints.
+ *
+ * public.venues is the source of truth for scheduled and CLI scraping.
+ * Entries here only overlay custom parsers or fallback categories when a
+ * matching database venue is scraped. Adding a venue in Supabase is enough
+ * for the scraper to pick it up — no code change required.
  */
 
 import type { VenueConfig } from "../base-scraper";

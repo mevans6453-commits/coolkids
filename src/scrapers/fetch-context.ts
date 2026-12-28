@@ -1,0 +1,123 @@
+/**
+ * Shared HTTP fetch for one venue scrape run.
+ *
+ * JSON-LD, feed discovery, and HTML strategies reuse the same venue page
+ * instead of downloading it 3–4 times.
+ */
+
+export const SCRAPE_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 CoolKidsBot/1.0";
+
+export const SCRAPE_TIMEOUT_MS = 15000;
+
+export type FetchLike = typeof fetch;
+
+export type FetchedResource = {
+  ok: boolean;
+  status: number;
+  url: string;
+  contentType: string | null;
+  text: string;
+  error: string | null;
+};
+
+export type VenueFetchContext = {
+  scrapeUrl: string;
+  page: FetchedResource | null;
+  fetchCount: number;
+  fetchedUrls: string[];
+  getPage: () => Promise<FetchedResource>;
+  fetchUrl: (url: string, accept?: string) => Promise<FetchedResource>;
+};
+
+export function createVenueFetchContext(
+  scrapeUrl: string,
+  fetchImpl: FetchLike = fetch
+): VenueFetchContext {
+  const cache = new Map<string, Promise<FetchedResource>>();
+  const fetchedUrls: string[] = [];
+  let fetchCount = 0;
+  let page: FetchedResource | null = null;
+
+  const fetchUrl = (url: string, accept?: string): Promise<FetchedResource> => {
+    const key = `${url}::${accept || ""}`;
+    const existing = cache.get(key);
+    if (existing) return existing;
+
+    const pending = doFetch(url, fetchImpl, accept).then((result) => {
+      fetchCount += 1;
+      fetchedUrls.push(url);
+      return result;
+    });
+    cache.set(key, pending);
+    return pending;
+  };
+
+  const getPage = async (): Promise<FetchedResource> => {
+    if (page) return page;
+    page = await fetchUrl(normalizeFetchUrl(scrapeUrl));
+    return page;
+  };
+
+  return {
+    scrapeUrl,
+    get page() {
+      return page;
+    },
+    get fetchCount() {
+      return fetchCount;
+    },
+    fetchedUrls,
+    getPage,
+    fetchUrl,
+  };
+}
+
+export async function fetchResource(
+  url: string,
+  options: { accept?: string; timeoutMs?: number; fetchImpl?: FetchLike } = {}
+): Promise<FetchedResource> {
+  return doFetch(url, options.fetchImpl || fetch, options.accept, options.timeoutMs);
+}
+
+function normalizeFetchUrl(url: string): string {
+  return url.replace(/^webcal:\/\//i, "https://");
+}
+
+async function doFetch(
+  url: string,
+  fetchImpl: FetchLike,
+  accept?: string,
+  timeoutMs: number = SCRAPE_TIMEOUT_MS
+): Promise<FetchedResource> {
+  const target = normalizeFetchUrl(url);
+  try {
+    const response = await fetchImpl(target, {
+      headers: {
+        "User-Agent": SCRAPE_USER_AGENT,
+        Accept: accept || "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      },
+      redirect: "follow",
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+
+    const text = await response.text();
+    return {
+      ok: response.ok,
+      status: response.status,
+      url: response.url || target,
+      contentType: response.headers.get("content-type"),
+      text,
+      error: response.ok ? null : `HTTP ${response.status}`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      url: target,
+      contentType: null,
+      text: "",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}

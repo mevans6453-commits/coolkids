@@ -1,0 +1,82 @@
+name: Scheduled venue scrape
+
+on:
+  schedule:
+    # Mondays and Thursdays at 11:00 UTC = 6:00 AM EST / 7:00 AM EDT
+    - cron: "0 11 * * 1,4"
+    # Wednesdays at 11:00 UTC = 6:00 AM EST / 7:00 AM EDT
+    - cron: "0 11 * * 3"
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "cherokee, other, or all"
+        required: false
+        default: "all"
+        type: choice
+        options:
+          - cherokee
+          - other
+          - all
+      venue:
+        description: "Optional venue slug, name, or UUID"
+        required: false
+        default: ""
+      dry_run:
+        description: "Parse events without writing to the database"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: coolkids-scrape
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Choose scrape tier
+        id: tier
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "tier=${{ inputs.tier }}" >> "$GITHUB_OUTPUT"
+            echo "venue=${{ inputs.venue }}" >> "$GITHUB_OUTPUT"
+            echo "dry_run=${{ inputs.dry_run }}" >> "$GITHUB_OUTPUT"
+          else
+            dow=$(date -u +%u)
+            if [ "$dow" = "1" ] || [ "$dow" = "4" ]; then
+              echo "tier=cherokee" >> "$GITHUB_OUTPUT"
+            else
+              echo "tier=other" >> "$GITHUB_OUTPUT"
+            fi
+            echo "venue=" >> "$GITHUB_OUTPUT"
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run scraper
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          args=(--tier="${{ steps.tier.outputs.tier }}")
+          if [ -n "${{ steps.tier.outputs.venue }}" ]; then
+            args+=(--venue="${{ steps.tier.outputs.venue }}")
+          fi
+          if [ "${{ steps.tier.outputs.dry_run }}" = "true" ]; then
+            args+=(--dry-run)
+          fi
+          echo "Running npm run scrape -- ${args[*]}"
+          npm run scrape -- "${args[@]}"

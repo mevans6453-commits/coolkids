@@ -1,59 +1,54 @@
 /**
  * JSON-LD Strategy — extracts Schema.org Event objects from page HTML.
- * Most reliable when present. Uses plain fetch(), no API key needed.
+ * Most reliable when present. Uses the shared venue page fetch when available.
  */
 
 import type { ScrapedEvent } from "../base-scraper";
+import type { VenueFetchContext } from "../fetch-context";
+import { createVenueFetchContext } from "../fetch-context";
+import { resolveUrl } from "../feed-discovery";
+import { extractAge, classifyEventType, stripHtml } from "../parse-utils";
+import { parseIsoEventDateTime } from "../timezone";
 import type { ScrapeStrategy, StrategyResult } from "./types";
-import { extractAge, classifyEventType } from "../parse-utils";
 
-const USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+const EVENT_TYPES = new Set([
+  "Event",
+  "EventSeries",
+  "BusinessEvent",
+  "ChildrensEvent",
+  "ComedyEvent",
+  "CourseInstance",
+  "DanceEvent",
+  "EducationEvent",
+  "ExhibitionEvent",
+  "Festival",
+  "FoodEvent",
+  "Hackathon",
+  "LiteraryEvent",
+  "MusicEvent",
+  "PublicationEvent",
+  "SaleEvent",
+  "ScreeningEvent",
+  "SocialEvent",
+  "SportsEvent",
+  "TheaterEvent",
+  "VisualArtsEvent",
+]);
 
 export const jsonldStrategy: ScrapeStrategy = {
   name: "jsonld",
 
-  canAttempt: () => true, // Any page might have JSON-LD
+  canAttempt: () => true,
 
-  async scrape(config): Promise<StrategyResult> {
+  async scrape(config, context): Promise<StrategyResult> {
     try {
-      const response = await fetch(config.scrape_url, {
-        headers: { "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(15000),
-      });
-
-      if (!response.ok) {
-        return { events: [], error: `HTTP ${response.status}` };
+      const ctx = context || createVenueFetchContext(config.scrape_url);
+      const page = await ctx.getPage();
+      if (!page.ok) {
+        return { events: [], error: page.error || `HTTP ${page.status}` };
       }
 
-      const html = await response.text();
-
-      // Find all JSON-LD script blocks
-      const jsonldBlocks: string[] = [];
-      const regex = /<script\s+type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-      let match;
-      while ((match = regex.exec(html)) !== null) {
-        jsonldBlocks.push(match[1].trim());
-      }
-
-      if (jsonldBlocks.length === 0) {
-        return { events: [], error: null }; // No JSON-LD on this page (not an error)
-      }
-
-      const events: ScrapedEvent[] = [];
-
-      for (const block of jsonldBlocks) {
-        try {
-          const data = JSON.parse(block);
-          const items = extractEvents(data);
-          for (const item of items) {
-            const event = mapSchemaOrgEvent(item, config.default_categories);
-            if (event) events.push(event);
-          }
-        } catch {
-          // Invalid JSON — skip this block
-        }
-      }
-
+      const events = parseJsonLdEvents(page.text, config.default_categories, page.url || config.scrape_url);
       return { events, error: null };
     } catch (err) {
       return { events: [], error: err instanceof Error ? err.message : String(err) };
@@ -61,135 +56,168 @@ export const jsonldStrategy: ScrapeStrategy = {
   },
 };
 
-/** Recursively find all objects with @type "Event" in a JSON-LD structure */
-function extractEvents(data: unknown): Record<string, unknown>[] {
-  const results: Record<string, unknown>[] = [];
-
-  if (Array.isArray(data)) {
-    for (const item of data) {
-      results.push(...extractEvents(item));
-    }
-  } else if (data && typeof data === "object") {
-    const obj = data as Record<string, unknown>;
-
-    // Check if this object is an Event
-    const type = obj["@type"];
-    if (type === "Event" || (Array.isArray(type) && type.includes("Event"))) {
-      results.push(obj);
-    }
-
-    // Check @graph array (common in WordPress sites)
-    if (Array.isArray(obj["@graph"])) {
-      results.push(...extractEvents(obj["@graph"]));
-    }
+export function parseJsonLdEvents(
+  html: string,
+  defaultCategories: string[],
+  pageUrl?: string
+): ScrapedEvent[] {
+  const jsonldBlocks: string[] = [];
+  const regex = /<script\s+type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(html)) !== null) {
+    jsonldBlocks.push(match[1].trim());
   }
 
+  const events: ScrapedEvent[] = [];
+  for (const block of jsonldBlocks) {
+    try {
+      const data = JSON.parse(block);
+      const items = extractEvents(data);
+      for (const item of items) {
+        const event = mapSchemaOrgEvent(item, defaultCategories, pageUrl);
+        if (event) events.push(event);
+      }
+    } catch {
+      // Invalid JSON — skip this block
+    }
+  }
+  return events;
+}
+
+/** Recursively find Event / EventSeries objects in a JSON-LD structure. */
+export function extractEvents(data: unknown): Record<string, unknown>[] {
+  const results: Record<string, unknown>[] = [];
+  walk(data, results, new Set());
   return results;
 }
 
-/** Map a Schema.org Event object to our ScrapedEvent type */
-function mapSchemaOrgEvent(
+function walk(data: unknown, results: Record<string, unknown>[], seen: Set<unknown>): void {
+  if (!data || typeof data !== "object") return;
+  if (seen.has(data)) return;
+  seen.add(data);
+
+  if (Array.isArray(data)) {
+    for (const item of data) walk(item, results, seen);
+    return;
+  }
+
+  const obj = data as Record<string, unknown>;
+  if (isEventType(obj["@type"])) {
+    results.push(obj);
+  }
+
+  if (obj["@graph"]) walk(obj["@graph"], results, seen);
+  if (obj.subEvent) walk(obj.subEvent, results, seen);
+  if (obj.event) walk(obj.event, results, seen);
+  if (obj.events) walk(obj.events, results, seen);
+  if (obj.itemListElement) walk(obj.itemListElement, results, seen);
+  if (obj.item) walk(obj.item, results, seen);
+
+  for (const [key, value] of Object.entries(obj)) {
+    if (key.startsWith("@") || key === "subEvent" || key === "event" || key === "events" || key === "itemListElement" || key === "item") {
+      continue;
+    }
+    if (value && typeof value === "object") walk(value, results, seen);
+  }
+}
+
+function isEventType(type: unknown): boolean {
+  if (typeof type === "string") return EVENT_TYPES.has(type);
+  if (Array.isArray(type)) return type.some((entry) => typeof entry === "string" && EVENT_TYPES.has(entry));
+  return false;
+}
+
+export function mapSchemaOrgEvent(
   item: Record<string, unknown>,
-  defaultCategories: string[]
+  defaultCategories: string[],
+  pageUrl?: string
 ): ScrapedEvent | null {
   const name = String(item.name || "").trim();
   if (!name) return null;
 
-  // Parse dates
-  const startDateRaw = String(item.startDate || "");
-  const endDateRaw = String(item.endDate || "");
+  const start = parseIsoEventDateTime(String(item.startDate || ""));
+  if (!start) return null;
+  const end = item.endDate ? parseIsoEventDateTime(String(item.endDate)) : null;
 
-  const startDate = parseIsoDate(startDateRaw);
-  if (!startDate) return null; // No valid start date
-
-  const endDate = endDateRaw ? parseIsoDate(endDateRaw) : null;
-  const startTime = parseIsoTime(startDateRaw);
-  const endTime = endDateRaw ? parseIsoTime(endDateRaw) : null;
-
-  // Parse pricing from offers
   let cost: string | null = null;
   let costMin: number | null = null;
   let costMax: number | null = null;
   let isFree = false;
 
-  if (item.isAccessibleForFree === true) {
+  if (item.isAccessibleForFree === true || item.isAccessibleForFree === "true") {
     isFree = true;
     cost = "Free";
   }
 
-  const offers = item.offers as Record<string, unknown> | Record<string, unknown>[] | undefined;
-  if (offers) {
-    const offerList = Array.isArray(offers) ? offers : [offers];
-    for (const offer of offerList) {
-      if (offer.price !== undefined) {
-        const price = Number(offer.price);
-        if (!isNaN(price)) {
-          costMin = costMin === null ? price : Math.min(costMin, price);
-          costMax = costMax === null ? price : Math.max(costMax, price);
-        }
-      }
-      if (offer.lowPrice !== undefined) {
-        costMin = Number(offer.lowPrice) || costMin;
-      }
-      if (offer.highPrice !== undefined) {
-        costMax = Number(offer.highPrice) || costMax;
+  const offers = collectOffers(item.offers);
+  for (const offer of offers) {
+    if (offer.price !== undefined && offer.price !== null && offer.price !== "") {
+      const price = Number(String(offer.price).replace(/[^0-9.]/g, ""));
+      if (!Number.isNaN(price)) {
+        costMin = costMin === null ? price : Math.min(costMin, price);
+        costMax = costMax === null ? price : Math.max(costMax, price);
       }
     }
-    if (costMin !== null && costMax !== null && !isFree) {
-      cost = costMin === costMax ? `$${costMin}` : `$${costMin}-$${costMax}`;
-      isFree = costMin === 0 && costMax === 0;
+    if (offer.lowPrice !== undefined) {
+      const low = Number(offer.lowPrice);
+      if (!Number.isNaN(low)) costMin = costMin === null ? low : Math.min(costMin, low);
+    }
+    if (offer.highPrice !== undefined) {
+      const high = Number(offer.highPrice);
+      if (!Number.isNaN(high)) costMax = costMax === null ? high : Math.max(costMax, high);
     }
   }
+  if (costMin !== null && costMax !== null && !isFree) {
+    cost = costMin === costMax ? `$${costMin}` : `$${costMin}-$${costMax}`;
+    isFree = costMin === 0 && costMax === 0;
+  } else if (costMin === 0 && !cost) {
+    isFree = true;
+    cost = "Free";
+  }
 
-  // Description
-  const description = item.description
-    ? String(item.description).slice(0, 300)
-    : null;
-
-  // Image
-  const image = item.image;
-  const imageUrl = typeof image === "string"
-    ? image
-    : (image && typeof image === "object" && "url" in (image as Record<string, unknown>))
-      ? String((image as Record<string, unknown>).url)
-      : null;
-
-  // Source URL
-  const sourceUrl = item.url ? String(item.url) : null;
+  const description = item.description ? stripHtml(String(item.description)).slice(0, 300) : null;
+  const imageUrl = resolveImage(item.image, pageUrl);
+  const sourceUrl = item.url ? resolveUrl(String(item.url), pageUrl || String(item.url)) : null;
 
   return {
     name,
     description,
-    start_date: startDate,
-    end_date: endDate,
-    start_time: startTime,
-    end_time: endTime,
+    start_date: start.date,
+    end_date: end && end.date !== start.date ? end.date : null,
+    start_time: start.time,
+    end_time: end?.time || null,
     cost,
     cost_min: costMin,
     cost_max: costMax,
     is_free: isFree,
     pricing_notes: null,
     ...extractAge(`${name} ${description || ""}`),
-    event_type: classifyEventType(name, description, startDate, endDate ?? null),
+    event_type: classifyEventType(name, description, start.date, end?.date ?? null),
     categories: [...defaultCategories],
     source_url: sourceUrl,
     image_url: imageUrl,
   };
 }
 
-/** Extract YYYY-MM-DD from an ISO date string */
-function parseIsoDate(dateStr: string): string | null {
-  const match = dateStr.match(/(\d{4}-\d{2}-\d{2})/);
-  return match ? match[1] : null;
+function collectOffers(offers: unknown): Record<string, unknown>[] {
+  if (!offers) return [];
+  if (Array.isArray(offers)) return offers.flatMap((offer) => collectOffers(offer));
+  if (typeof offers === "object") {
+    const obj = offers as Record<string, unknown>;
+    const nested = obj.offers ? collectOffers(obj.offers) : [];
+    return [obj, ...nested];
+  }
+  return [];
 }
 
-/** Extract time as "10:00 AM" from an ISO date string */
-function parseIsoTime(dateStr: string): string | null {
-  const match = dateStr.match(/T(\d{2}):(\d{2})/);
-  if (!match) return null;
-  const h = parseInt(match[1]);
-  const m = match[2];
-  const period = h >= 12 ? "PM" : "AM";
-  const h12 = h === 0 ? 12 : h > 12 ? h - 12 : h;
-  return m === "00" ? `${h12} ${period}` : `${h12}:${m} ${period}`;
+function resolveImage(image: unknown, pageUrl?: string): string | null {
+  if (!image) return null;
+  if (typeof image === "string") return pageUrl ? resolveUrl(image, pageUrl) : image;
+  if (Array.isArray(image) && image.length > 0) return resolveImage(image[0], pageUrl);
+  if (typeof image === "object" && image && "url" in image) {
+    return resolveImage((image as Record<string, unknown>).url, pageUrl);
+  }
+  return null;
 }
+
+export type { VenueFetchContext };

@@ -11,10 +11,11 @@
  */
 
 import type { ScrapedEvent, VenueConfig } from "./base-scraper";
-import { ALL_STRATEGIES, getStrategy, isPaidStrategy } from "./strategies";
-import { getAllVenueConfigs } from "./venues";
+import { ALL_STRATEGIES, getStrategy, isPaidStrategy, STRUCTURED_STRATEGY_NAMES } from "./strategies";
 import { validateScrapedEvents } from "./parse-utils";
 import { createServiceClient } from "@/lib/supabase/service";
+import { createVenueFetchContext, type VenueFetchContext } from "./fetch-context";
+import { mergeVenueConfigs, venueMatchesQuery, type DbVenueRow } from "./venue-configs";
 
 // High sanity cap so libraries/festivals can publish many events on one day,
 // while still blocking runaway parser noise.
@@ -66,6 +67,15 @@ export type ScrapeRunSummary = {
   results: VenueScrapeResult[];
 };
 
+export type ScrapeAllOptions = {
+  venueIds?: string[];
+  forceDetect?: boolean;
+  dryRun?: boolean;
+  county?: string | null;
+  excludeCounty?: string | null;
+  venueQuery?: string | null;
+};
+
 // -----------------------------------------------
 // Main entry point
 // -----------------------------------------------
@@ -77,10 +87,18 @@ export type ScrapeRunSummary = {
  */
 export async function runScrapeAll(
   venueIds?: string[],
-  forceDetect = false
+  forceDetect = false,
+  options: ScrapeAllOptions = {}
 ): Promise<ScrapeRunSummary> {
   const startedAt = new Date().toISOString();
-  const configs = await buildVenueConfigs(venueIds);
+  const configs = await buildVenueConfigs({
+    venueIds: options.venueIds ?? venueIds,
+    county: options.county,
+    excludeCounty: options.excludeCounty,
+    venueQuery: options.venueQuery,
+  });
+  const dryRun = Boolean(options.dryRun);
+  const detect = options.forceDetect ?? forceDetect;
 
   console.log(`\n=== Starting multi-strategy scrape: ${configs.length} venues ===\n`);
 
@@ -91,7 +109,7 @@ export async function runScrapeAll(
   let failed = 0;
 
   for (const config of configs) {
-    const result = await scrapeVenue(config, forceDetect);
+    const result = await scrapeVenue(config, detect, dryRun);
     results.push(result);
 
     if (result.events_found > 0) {
@@ -130,18 +148,24 @@ export async function runScrapeAll(
 
 async function scrapeVenue(
   config: VenueConfig,
-  forceDetect: boolean
+  forceDetect: boolean,
+  dryRun: boolean
 ): Promise<VenueScrapeResult> {
   const attempts: StrategyAttempt[] = [];
   const attemptRunIds = new Map<string, string>();
   let winningStrategy: string | null = null;
   let winningEvents: ScrapedEvent[] = [];
+  const context = createVenueFetchContext(config.scrape_url);
 
   console.log(`[Engine] Scraping: ${config.venue_name}`);
 
+  // If the last winner was HTML, still try structured feeds first.
+  // HTML remains the fallback when Tribe/JSON-LD/iCal/RSS find nothing.
+  const preferredIsHtml = config.preferred_strategy === "html";
+
   // Step 1: Try preferred strategy (unless force-detecting).
   // Paid preferred strategies are skipped so we never call Firecrawl/Apify.
-  if (!forceDetect && config.preferred_strategy && !isPaidStrategy(config.preferred_strategy)) {
+  if (!forceDetect && !preferredIsHtml && config.preferred_strategy && !isPaidStrategy(config.preferred_strategy)) {
     const preferred = getStrategy(config.preferred_strategy);
     if (preferred && preferred.canAttempt(config.scrape_url)) {
       console.log(`[Engine]   Trying preferred: ${preferred.name}`);
@@ -149,7 +173,7 @@ async function scrapeVenue(
       const startMs = Date.now();
       try {
         const result = await withRetry(
-          () => withTimeout(preferred.scrape(config), 30000, `${preferred.name} strategy`),
+          () => withTimeout(preferred.scrape(config, context), 30000, `${preferred.name} strategy`),
           preferred.name
         );
         const durationMs = Date.now() - startMs;
@@ -167,7 +191,7 @@ async function scrapeVenue(
           error_message: result.error,
         };
         attempts.push(attempt);
-        const runId = await logScrapeRun(config.venue_id, attempt);
+        const runId = dryRun ? null : await logScrapeRun(config.venue_id, attempt);
         if (runId) attemptRunIds.set(preferred.name, runId);
 
         if (validCount > 0) {
@@ -186,7 +210,7 @@ async function scrapeVenue(
           error_message: err instanceof Error ? err.message : String(err),
         };
         attempts.push(attempt);
-        const runId = await logScrapeRun(config.venue_id, attempt);
+        const runId = dryRun ? null : await logScrapeRun(config.venue_id, attempt);
         if (runId) attemptRunIds.set(preferred.name, runId);
       }
     }
@@ -214,7 +238,7 @@ async function scrapeVenue(
 
       try {
         const result = await withRetry(
-          () => withTimeout(strategy.scrape(config), timeout, `${strategy.name} strategy`),
+          () => withTimeout(strategy.scrape(config, context), timeout, `${strategy.name} strategy`),
           strategy.name
         );
         const durationMs = Date.now() - startMs;
@@ -236,7 +260,7 @@ async function scrapeVenue(
           error_message: result.error,
         };
         attempts.push(attempt);
-        const runId = await logScrapeRun(config.venue_id, attempt);
+        const runId = dryRun ? null : await logScrapeRun(config.venue_id, attempt);
         if (runId) attemptRunIds.set(strategy.name, runId);
 
         if (validCount > 0) {
@@ -256,7 +280,7 @@ async function scrapeVenue(
           error_message: err instanceof Error ? err.message : String(err),
         };
         attempts.push(attempt);
-        const runId = await logScrapeRun(config.venue_id, attempt);
+        const runId = dryRun ? null : await logScrapeRun(config.venue_id, attempt);
         if (runId) attemptRunIds.set(strategy.name, runId);
       }
     }
@@ -282,7 +306,7 @@ async function scrapeVenue(
 
     // Delete individual-day entries for consolidated attractions
     // (prevents both "hours" and per-day "event" entries existing for same name)
-    if (validation.consolidated.length > 0) {
+    if (!dryRun && validation.consolidated.length > 0) {
       for (const c of validation.consolidated) {
         const { error } = await getSupabase()
           .from("events")
@@ -299,7 +323,10 @@ async function scrapeVenue(
 
     eventsFound = validation.valid.length;
     if (validation.valid.length > 0) {
-      eventsSaved = await saveEvents(config.venue_id, validation.valid);
+      eventsSaved = dryRun ? 0 : await saveEvents(config.venue_id, validation.valid);
+      if (dryRun) {
+        console.log(`[Engine]   Dry run: ${validation.valid.length} valid events would be saved`);
+      }
     }
 
     // Record the real saved count after the write, not before.
@@ -311,7 +338,7 @@ async function scrapeVenue(
     }
 
     // Update preferred_strategy if it changed (never persist a paid strategy)
-    if (winningStrategy && winningStrategy !== config.preferred_strategy && !isPaidStrategy(winningStrategy)) {
+    if (!dryRun && winningStrategy && winningStrategy !== config.preferred_strategy && !isPaidStrategy(winningStrategy)) {
       await updatePreferredStrategy(config.venue_id, winningStrategy);
       console.log(`[Engine]   Updated preferred_strategy to: ${winningStrategy}`);
     }
@@ -371,51 +398,46 @@ async function withRetry<T>(fn: () => Promise<T>, label: string): Promise<T> {
 }
 
 // -----------------------------------------------
-// Build venue configs from hardcoded + database
+// Build venue configs from public.venues, with optional code hints
 // -----------------------------------------------
 
-async function buildVenueConfigs(venueIds?: string[]): Promise<VenueConfig[]> {
-  const hardcoded = getAllVenueConfigs();
-  const hardcodedIds = new Set(hardcoded.map((c) => c.venue_id));
-
-  // Fetch all venues from DB that have a scrape_url
+async function buildVenueConfigs(filters: {
+  venueIds?: string[];
+  county?: string | null;
+  excludeCounty?: string | null;
+  venueQuery?: string | null;
+} = {}): Promise<VenueConfig[]> {
+  // public.venues is the source of truth. Hardcoded configs only overlay hints.
   const { data: dbVenues } = await getSupabase()
     .from("venues")
-    .select("id, name, scrape_url, scrape_method, preferred_strategy, categories")
+    .select("id, name, scrape_url, scrape_method, preferred_strategy, categories, county, website")
     .not("scrape_url", "is", null)
     .eq("is_active", true);
 
-  const configs: VenueConfig[] = [...hardcoded];
+  let configs = mergeVenueConfigs((dbVenues || []) as DbVenueRow[]);
 
-  // Attach preferred_strategy from DB to hardcoded configs
-  for (const config of configs) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const dbVenue = dbVenues?.find((v: any) => v.id === config.venue_id);
-    if (dbVenue?.preferred_strategy) {
-      config.preferred_strategy = dbVenue.preferred_strategy;
-    }
+  if (filters.county) {
+    const county = filters.county.toLowerCase();
+    configs = configs.filter((c) => (c.county || "").toLowerCase() === county);
   }
-
-  // Add DB-only venues (not in hardcoded list)
-  for (const v of dbVenues || []) {
-    if (!hardcodedIds.has(v.id) && v.scrape_url) {
-      configs.push({
-        venue_id: v.id,
-        venue_name: v.name,
-        scrape_url: v.scrape_url,
-        scrape_method: (v.scrape_method || "apify") as VenueConfig["scrape_method"],
-        preferred_strategy: v.preferred_strategy || null,
-        default_categories: v.categories || [],
-      });
-    }
+  if (filters.excludeCounty) {
+    const county = filters.excludeCounty.toLowerCase();
+    configs = configs.filter((c) => (c.county || "").toLowerCase() !== county);
   }
-
-  if (venueIds) {
-    return configs.filter((c) => venueIds.includes(c.venue_id));
+  if (filters.venueIds) {
+    configs = configs.filter((c) => filters.venueIds!.includes(c.venue_id));
+  }
+  if (filters.venueQuery) {
+    configs = configs.filter((c) =>
+      venueMatchesQuery({ id: c.venue_id, name: c.venue_name }, filters.venueQuery!)
+    );
   }
 
   return configs;
 }
+
+export { mergeVenueConfigs, STRUCTURED_STRATEGY_NAMES };
+export type { VenueFetchContext };
 
 // -----------------------------------------------
 // Database operations

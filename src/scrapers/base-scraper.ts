@@ -54,4 +54,8 @@ export type VenueConfig = {
   default_categories: string[];
   /** Optional: custom parser function to extract events from raw content */
   parseEvents?: (content: string) => ScrapedEvent[];
+  /** County from public.venues, used by scheduled scrape tiers */
+  county?: string | null;
+  /** Venue homepage, used when resolving relative event URLs */
+  website?: string | null;
 };
