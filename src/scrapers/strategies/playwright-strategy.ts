@@ -93,12 +93,21 @@ export async function extractEventsFromRenderedDom(
 
 export async function closePlaywrightBrowser(): Promise<void> {
   if (!sharedBrowser) return;
+  const browser = sharedBrowser;
+  sharedBrowser = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await sharedBrowser.close();
+    await Promise.race([
+      browser.close(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Playwright close timed out")), 5000);
+      }),
+    ]);
   } catch {
     // Ignore close errors at the end of a scrape run.
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  sharedBrowser = null;
 }
 
 async function renderVenuePage(url: string): Promise<{ html: string; url: string }> {

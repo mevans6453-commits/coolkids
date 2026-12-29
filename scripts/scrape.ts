@@ -54,11 +54,13 @@ async function main() {
         failed: summary.failed,
         events_found: summary.events_found,
         events_saved: summary.events_saved,
+        dup_skipped: summary.dup_skipped,
         results: summary.results.map((result) => ({
           venue: result.venue_name,
           strategy: result.strategy_used,
           events_found: result.events_found,
           events_saved: result.events_saved,
+          dup_skipped: result.dup_skipped,
           error: result.error,
         })),
       },
@@ -70,6 +72,16 @@ async function main() {
   if (summary.total_venues === 0) {
     throw new Error("No matching active venues with scrape URLs were found.");
   }
+}
+
+async function shutdown(exitCode: number): Promise<never> {
+  try {
+    const { closePlaywrightBrowser } = await import("../src/scrapers/strategies/playwright-strategy");
+    await closePlaywrightBrowser();
+  } catch {
+    // Browser may already be closed.
+  }
+  process.exit(exitCode);
 }
 
 function loadEnvFile(filename: string) {
@@ -87,7 +99,9 @@ function loadEnvFile(filename: string) {
   }
 }
 
-main().catch((err) => {
-  console.error("[CLI] Scrape failed:", err instanceof Error ? err.message : err);
-  process.exit(1);
-});
+main()
+  .then(() => shutdown(0))
+  .catch((err) => {
+    console.error("[CLI] Scrape failed:", err instanceof Error ? err.message : err);
+    return shutdown(1);
+  });

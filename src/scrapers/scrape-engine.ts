@@ -19,6 +19,7 @@ import { mergeVenueConfigs, venueMatchesQuery, type DbVenueRow } from "./venue-c
 import { closePlaywrightBrowser } from "./strategies/playwright-strategy";
 import { getLlmRunSummary, resetLlmRunBudget } from "./strategies/llm-fallback-strategy";
 import { venueTimeoutMs } from "./runtime-env";
+import { EventDedupeIndex, formatSampleEvent, type DedupeEvent } from "./event-dedupe";
 
 // High sanity cap so libraries/festivals can publish many events on one day,
 // while still blocking runaway parser noise.
@@ -55,6 +56,7 @@ export type VenueScrapeResult = {
   events_found: number;
   events_saved: number;
   events_raw: number;
+  dup_skipped: number;
   error: string | null;
   attempts: StrategyAttempt[];
 };
@@ -67,6 +69,7 @@ export type ScrapeRunSummary = {
   failed: number;
   events_found: number;
   events_saved: number;
+  dup_skipped: number;
   results: VenueScrapeResult[];
 };
 
@@ -110,12 +113,14 @@ export async function runScrapeAll(
   const results: VenueScrapeResult[] = [];
   let totalEventsFound = 0;
   let totalEventsSaved = 0;
+  let totalDupSkipped = 0;
   let successful = 0;
   let failed = 0;
+  const dedupeIndex = await loadExistingEventIndex();
 
   try {
     for (const config of configs) {
-      const result = await scrapeVenue(config, detect, dryRun);
+      const result = await scrapeVenue(config, detect, dryRun, dedupeIndex);
       results.push(result);
 
       if (result.events_found > 0) {
@@ -125,6 +130,7 @@ export async function runScrapeAll(
       } else {
         failed++;
       }
+      totalDupSkipped += result.dup_skipped;
 
       // Polite delay between venues
       await new Promise((resolve) => setTimeout(resolve, 2000));
@@ -139,7 +145,7 @@ export async function runScrapeAll(
 
   console.log(`\n=== Multi-strategy scrape complete ===`);
   console.log(`  Venues: ${successful} with events, ${failed} empty/failed`);
-  console.log(`  Events: ${totalEventsFound} found, ${totalEventsSaved} saved`);
+  console.log(`  Events: ${totalEventsFound} found, ${totalEventsSaved} saved, ${totalDupSkipped} dup_skipped`);
   if (llmSummary.calls > 0) {
     console.log(`  LLM fallback: ${llmSummary.calls} calls, estimated $${llmSummary.estimatedSpendUsd.toFixed(4)}`);
   }
@@ -153,6 +159,7 @@ export async function runScrapeAll(
     failed,
     events_found: totalEventsFound,
     events_saved: totalEventsSaved,
+    dup_skipped: totalDupSkipped,
     results,
   };
 }
@@ -164,14 +171,15 @@ export async function runScrapeAll(
 async function scrapeVenue(
   config: VenueConfig,
   forceDetect: boolean,
-  dryRun: boolean
+  dryRun: boolean,
+  dedupeIndex: EventDedupeIndex
 ): Promise<VenueScrapeResult> {
   const context = createVenueFetchContext(config.scrape_url);
   const timeoutMs = venueTimeoutMs();
 
   try {
     return await withTimeout(
-      scrapeVenueInner(config, forceDetect, dryRun, context),
+      scrapeVenueInner(config, forceDetect, dryRun, context, dedupeIndex),
       timeoutMs,
       `${config.venue_name} venue scrape`
     );
@@ -186,6 +194,7 @@ async function scrapeVenue(
       events_found: 0,
       events_saved: 0,
       events_raw: 0,
+      dup_skipped: 0,
       error: message,
       attempts: [],
     };
@@ -196,7 +205,8 @@ async function scrapeVenueInner(
   config: VenueConfig,
   forceDetect: boolean,
   dryRun: boolean,
-  context: VenueFetchContext
+  context: VenueFetchContext,
+  dedupeIndex: EventDedupeIndex
 ): Promise<VenueScrapeResult> {
   const attempts: StrategyAttempt[] = [];
   const attemptRunIds = new Map<string, string>();
@@ -339,6 +349,7 @@ async function scrapeVenueInner(
   // Step 3: Validate, filter, then save
   let eventsSaved = 0;
   let eventsFound = winningEvents.length;
+  let dupSkipped = 0;
   if (winningEvents.length > 0) {
     // Smart validation: reject junk, past, closures; consolidate daily attractions
     const validation = validateScrapedEvents(winningEvents, config.venue_name);
@@ -373,9 +384,28 @@ async function scrapeVenueInner(
 
     eventsFound = validation.valid.length;
     if (validation.valid.length > 0) {
-      eventsSaved = dryRun ? 0 : await saveEvents(config.venue_id, validation.valid);
+      const prepared = prepareEventsForSave(config.venue_id, validation.valid, dedupeIndex);
+      dupSkipped = prepared.dupSkipped;
+      if (dupSkipped > 0) {
+        console.log(`[Engine]   Cross-venue dedupe: skipped ${dupSkipped} duplicate event(s)`);
+      }
       if (dryRun) {
-        console.log(`[Engine]   Dry run: ${validation.valid.length} valid events would be saved`);
+        eventsSaved = 0;
+        console.log(`[Engine]   Dry run: ${prepared.toSave.length} valid events would be saved, ${dupSkipped} dup_skipped`);
+        for (const sample of prepared.toSave.slice(0, 5)) {
+          console.log(`[Engine]     would save: ${formatSampleEvent(sample)}`);
+        }
+      } else {
+        eventsSaved = await saveEvents(config.venue_id, prepared.toSave, dedupeIndex);
+      }
+      for (const event of prepared.toSave) {
+        dedupeIndex.add({
+          name: event.name,
+          start_date: event.start_date,
+          start_time: event.start_time,
+          source_url: event.source_url,
+          venue_id: config.venue_id,
+        });
       }
     }
 
@@ -394,7 +424,7 @@ async function scrapeVenueInner(
     }
   }
 
-  console.log(`[Engine]   Result: ${winningEvents.length} raw → ${eventsFound} valid → ${eventsSaved} saved (strategy: ${winningStrategy || "none"})`);
+  console.log(`[Engine]   Result: ${winningEvents.length} raw → ${eventsFound} valid → ${eventsSaved} saved, ${dupSkipped} dup_skipped (strategy: ${winningStrategy || "none"})`);
 
   return {
     venue_id: config.venue_id,
@@ -403,6 +433,7 @@ async function scrapeVenueInner(
     events_found: eventsFound,
     events_saved: eventsSaved,
     events_raw: winningEvents.length,
+    dup_skipped: dupSkipped,
     error: eventsFound === 0
       ? (attempts.find((a) => a.error_message)?.error_message || "No events found with any strategy")
       : null,
@@ -415,10 +446,15 @@ async function scrapeVenueInner(
 // -----------------------------------------------
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  const timeout = new Promise<never>((_, reject) =>
-    setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-  );
-  return Promise.race([promise, timeout]);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /**
@@ -533,10 +569,83 @@ async function updatePreferredStrategy(venueId: string, strategy: string): Promi
   }
 }
 
-async function saveEvents(venueId: string, events: ScrapedEvent[]): Promise<number> {
+async function loadExistingEventIndex(): Promise<EventDedupeIndex> {
+  const index = new EventDedupeIndex();
+  try {
+    const pageSize = 1000;
+    let from = 0;
+    while (true) {
+      const { data, error } = await getSupabase()
+        .from("events")
+        .select("venue_id, name, start_date, start_time, source_url")
+        .range(from, from + pageSize - 1);
+      if (error) {
+        console.log(`[Engine] Could not load existing events for dedupe (${error.message})`);
+        break;
+      }
+      const rows = (data || []) as DedupeEvent[];
+      index.addAll(rows);
+      if (rows.length < pageSize) break;
+      from += pageSize;
+    }
+  } catch (err) {
+    console.log(`[Engine] Dedupe index unavailable (${err instanceof Error ? err.message : String(err)})`);
+  }
+  return index;
+}
+
+function prepareEventsForSave(
+  venueId: string,
+  events: ScrapedEvent[],
+  dedupeIndex: EventDedupeIndex
+): { toSave: ScrapedEvent[]; dupSkipped: number } {
+  const toSave: ScrapedEvent[] = [];
+  let dupSkipped = 0;
+
+  for (const event of events) {
+    const decision = dedupeIndex.findDuplicate(
+      {
+        name: event.name,
+        start_date: event.start_date,
+        start_time: event.start_time,
+        source_url: event.source_url,
+        venue_id: venueId,
+      },
+      venueId
+    );
+    if (decision.duplicate) {
+      dupSkipped += 1;
+      console.log(`  [DEDUP] Skipped "${event.name}" (${event.start_date}) — ${decision.reason}`);
+      continue;
+    }
+    toSave.push(event);
+  }
+
+  return { toSave, dupSkipped };
+}
+
+async function saveEvents(
+  venueId: string,
+  events: ScrapedEvent[],
+  dedupeIndex: EventDedupeIndex
+): Promise<number> {
   let saved = 0;
 
   for (const event of events) {
+    const duplicate = dedupeIndex.findDuplicate(
+      {
+        name: event.name,
+        start_date: event.start_date,
+        start_time: event.start_time,
+        source_url: event.source_url,
+        venue_id: venueId,
+      },
+      venueId
+    );
+    if (duplicate.duplicate) {
+      console.log(`  [DEDUP] Skipped "${event.name}" (${event.start_date}) — ${duplicate.reason}`);
+      continue;
+    }
     // Estimate attendance for new events
     const estimatedAttendance = estimateAttendance(event);
 
