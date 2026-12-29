@@ -26,8 +26,8 @@ export const HAIKU_OUTPUT_USD_PER_MTOK = 0.5;
 
 export function defaultLlmBudgetLimits(env: NodeJS.ProcessEnv = process.env): LlmBudgetLimits {
   return {
-    maxCallsPerRun: readPositiveInt(env.LLM_MAX_CALLS_PER_RUN, 12),
-    maxCallsPerMonth: readPositiveInt(env.LLM_MAX_CALLS_PER_MONTH, 250),
+    maxCallsPerRun: readPositiveInt(env.LLM_MAX_CALLS_PER_RUN, 30),
+    maxCallsPerMonth: readPositiveInt(env.LLM_MAX_CALLS_PER_MONTH, 500),
     maxSpendPerMonthUsd: readPositiveFloat(env.LLM_MONTHLY_USD_CAP, 2),
   };
 }
