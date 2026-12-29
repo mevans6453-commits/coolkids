@@ -8,6 +8,8 @@ import { MapPin, ExternalLink, Calendar, ChevronRight, Sparkles, Clock } from "l
 import InteractionButtons from "./interaction-buttons";
 import EventActions from "./event-actions";
 import DadJoke from "./dad-joke";
+import Link from "next/link";
+import { eventPath } from "@/lib/event-slug";
 
 type Props = {
   weekendEvents: Event[];
@@ -176,9 +178,9 @@ export default function ThisWeekendClient({
             <Calendar className="mx-auto h-12 w-12 text-gray-300" />
             <h3 className="mt-4 text-lg font-semibold text-gray-700">No events this weekend</h3>
             <p className="mt-2 text-gray-500">Check out the full events list or come back later.</p>
-            <a href="/events" className="mt-4 inline-flex items-center gap-1 rounded-full bg-[var(--primary)] px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors">
+            <Link href="/events" className="mt-4 inline-flex items-center gap-1 rounded-full bg-[var(--primary)] px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700 transition-colors">
               Browse All Events
-            </a>
+            </Link>
           </div>
         )}
       </section>
@@ -216,13 +218,13 @@ export default function ThisWeekendClient({
             </div>
 
             <div className="mt-8 text-center">
-              <a
+              <Link
                 href="/events"
                 className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-6 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors"
               >
                 View All Events
                 <ChevronRight className="h-4 w-4" />
-              </a>
+              </Link>
             </div>
           </div>
         </section>
@@ -326,7 +328,9 @@ function FeaturedEventCard({
             </div>
 
             <h3 className="text-lg font-bold text-gray-900 leading-snug">
-              {decodeHtmlEntities(event.name)}
+              <Link href={eventPath(event)} className="hover:text-[var(--primary)]">
+                {decodeHtmlEntities(event.name)}
+              </Link>
             </h3>
 
             {event.venue && (
@@ -399,9 +403,9 @@ function CompactEventRow({
       {/* Event info */}
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-1.5">
-          <span className="font-medium text-sm text-gray-900 truncate">
+          <Link href={eventPath(event)} className="font-medium text-sm text-gray-900 truncate hover:text-[var(--primary)]">
             {decodeHtmlEntities(event.name)}
-          </span>
+          </Link>
           {event.is_free && (
             <span className="rounded-full bg-green-50 px-1.5 py-0.5 text-[10px] font-semibold text-green-600 flex-shrink-0">FREE</span>
           )}

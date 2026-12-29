@@ -3,6 +3,7 @@ import { getCategoryBadgeClasses, getCategoryShortLabel } from "@/lib/category-c
 import { supabase } from "@/lib/supabase";
 import type { DadJoke as DadJokeType } from "@/lib/types";
 import DadJoke from "@/components/dad-joke";
+import Link from "next/link";
 
 export const revalidate = 300; // Refresh every 5 minutes
 
@@ -48,12 +49,12 @@ export default async function HomePage() {
             parks, festivals, and more — all in one place, personalized for your kids.
           </p>
           <div className="mt-8 flex flex-col items-center gap-4 sm:flex-row sm:justify-center">
-            <a
+            <Link
               href="/events"
               className="rounded-full bg-white px-8 py-3 text-lg font-semibold text-blue-700 shadow-lg hover:bg-blue-50"
             >
               Browse Events
-            </a>
+            </Link>
             <a
               href="/subscribe"
               className="rounded-full border-2 border-white px-8 py-3 text-lg font-semibold text-white hover:bg-white/10"

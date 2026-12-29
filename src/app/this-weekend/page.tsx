@@ -1,6 +1,8 @@
 import { supabase } from "@/lib/supabase";
 import type { Event, DadJoke as DadJokeType } from "@/lib/types";
 import ThisWeekendClient from "@/components/this-weekend-client";
+import NewsletterSignup from "@/components/newsletter-signup";
+import CalendarSubscribe from "@/components/calendar-subscribe";
 import { eventOverlapsRange, getWeekendRange } from "@/lib/weekend";
 import { displayStartTime } from "@/lib/event-quality";
 
@@ -73,6 +75,13 @@ export default async function ThisWeekendPage() {
   });
 
   return (
+    <>
+    <div className="mx-auto max-w-5xl px-4 pt-6">
+      <NewsletterSignup source="weekend" redirectTo="/this-weekend" />
+      <div className="mt-3">
+        <CalendarSubscribe />
+      </div>
+    </div>
     <ThisWeekendClient
       weekendEvents={weekendEvents}
       comingUpEvents={comingUpEvents}
@@ -83,5 +92,6 @@ export default async function ThisWeekendPage() {
       isWeekend={isWeekend}
       todaysJoke={todaysJoke}
     />
+    </>
   );
 }

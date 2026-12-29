@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES } from "@/lib/types";
 import { CheckCircle, Plus } from "lucide-react";
+import Link from "next/link";
 import { isJunkSaveTitle, prepareEventForSave } from "@/lib/event-quality";
 
 type VenueOption = { id: string; name: string; city: string | null };
@@ -172,12 +173,12 @@ export default function AddEventForm({ venues }: Props) {
             <Plus className="mr-1.5 inline h-4 w-4" />
             Add Another
           </button>
-          <a
+          <Link
             href="/events"
             className="rounded-lg border border-gray-300 px-6 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
           >
             View Events
-          </a>
+          </Link>
         </div>
       </div>
     );
