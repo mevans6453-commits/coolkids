@@ -86,8 +86,8 @@ export class LlmRunBudget {
     return canMakeLlmCall(this.snapshot(), this.limits);
   }
 
-  record(inputTokens: number, outputTokens: number): number {
-    const cost = estimateLlmCostUsd(inputTokens, outputTokens);
+  record(inputTokens: number, outputTokens: number, costUsd?: number): number {
+    const cost = costUsd ?? estimateLlmCostUsd(inputTokens, outputTokens);
     this.callsThisRun += 1;
     this.inputTokensThisRun += inputTokens;
     this.outputTokensThisRun += outputTokens;

@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { EventEmitter } from "events";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { contentHashUnchanged, hashVenueContent, normalizeVenueText } from "@/scrapers/content-hash";
+import { callClaudeCli, cliChildEnv, parseClaudeCliJson, selectLlmBackend } from "@/scrapers/llm-backend";
 import { canMakeLlmCall, estimateLlmCostUsd, LlmRunBudget } from "@/scrapers/llm-budget";
 import { extractJsonPayload, parseLlmEvents } from "@/scrapers/llm-parse";
 import { canUseLlmFallback } from "@/scrapers/runtime-env";
@@ -75,17 +77,136 @@ describe("LLM hard caps", () => {
 });
 
 describe("LLM graceful no-op", () => {
-  it("does not attempt the strategy when the API key is missing", () => {
+  it("does not attempt the strategy when neither CLI token nor API key is set", () => {
     delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    delete process.env.LLM_BACKEND;
     delete process.env.VERCEL;
     delete process.env.NEXT_RUNTIME;
     expect(canUseLlmFallback()).toBe(false);
     expect(llmFallbackStrategy.canAttempt("https://venue.example/events")).toBe(false);
   });
 
+  it("attempts the strategy when only the Claude Code OAuth token is set", () => {
+    delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.VERCEL;
+    delete process.env.NEXT_RUNTIME;
+    process.env.CLAUDE_CODE_OAUTH_TOKEN = "sk-ant-oat-test";
+    expect(canUseLlmFallback()).toBe(true);
+    expect(llmFallbackStrategy.canAttempt("https://venue.example/events")).toBe(true);
+  });
+
   it("does not attempt the strategy on Vercel even if a key is present", () => {
     process.env.ANTHROPIC_API_KEY = "test-key";
     process.env.VERCEL = "1";
     expect(llmFallbackStrategy.canAttempt("https://venue.example/events")).toBe(false);
+  });
+});
+
+describe("LLM backend selection", () => {
+  it("prefers the CLI when the OAuth token is set", () => {
+    expect(
+      selectLlmBackend({
+        CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-test",
+        ANTHROPIC_API_KEY: "sk-ant-api-test",
+      })
+    ).toBe("cli");
+  });
+
+  it("uses the API when only the API key is set", () => {
+    expect(selectLlmBackend({ ANTHROPIC_API_KEY: "sk-ant-api-test" })).toBe("api");
+  });
+
+  it("honors LLM_BACKEND overrides", () => {
+    expect(
+      selectLlmBackend({
+        LLM_BACKEND: "api",
+        CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-test",
+        ANTHROPIC_API_KEY: "sk-ant-api-test",
+      })
+    ).toBe("api");
+    expect(
+      selectLlmBackend({
+        LLM_BACKEND: "cli",
+        ANTHROPIC_API_KEY: "sk-ant-api-test",
+      })
+    ).toBeNull();
+  });
+
+  it("returns null when neither credential is set", () => {
+    expect(selectLlmBackend({})).toBeNull();
+  });
+});
+
+describe("Claude CLI JSON parsing", () => {
+  it("reads the result field from Claude Code JSON output", () => {
+    const parsed = parseClaudeCliJson(
+      JSON.stringify({
+        type: "result",
+        result: '{"events":[{"name":"Night Hike","start_date":"2026-06-12"}]}',
+        usage: { input_tokens: 12, output_tokens: 8 },
+      })
+    );
+    expect(parsed.result).toContain("Night Hike");
+    expect(parsed.inputTokens).toBe(12);
+    const events = parseLlmEvents(extractJsonPayload(parsed.result), ["outdoor"]);
+    expect(events[0]?.name).toBe("Night Hike");
+  });
+
+  it("strips ANTHROPIC_API_KEY from the CLI child environment", () => {
+    const env = cliChildEnv({
+      ANTHROPIC_API_KEY: "sk-ant-api-test",
+      CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-test",
+    });
+    expect(env.ANTHROPIC_API_KEY).toBeUndefined();
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat-test");
+  });
+});
+
+describe("Claude CLI child process", () => {
+  it("sends the prompt on stdin and parses JSON stdout", async () => {
+    const child = new EventEmitter() as EventEmitter & {
+      stdin: { write: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> };
+      stdout: EventEmitter;
+      stderr: EventEmitter;
+      kill: ReturnType<typeof vi.fn>;
+    };
+    child.stdin = { write: vi.fn(), end: vi.fn() };
+    child.stdout = new EventEmitter();
+    child.stderr = new EventEmitter();
+    child.kill = vi.fn();
+
+    const spawnImpl = vi.fn(() => {
+      queueMicrotask(() => {
+        child.stdout.emit(
+          "data",
+          JSON.stringify({
+            result: '{"events":[{"name":"Farm Day","start_date":"2026-09-01"}]}',
+          })
+        );
+        child.emit("close", 0);
+      });
+      return child;
+    });
+
+    const completion = await callClaudeCli({
+      prompt: "Venue page text",
+      spawnImpl: spawnImpl as unknown as typeof import("child_process").spawn,
+      env: {
+        CLAUDE_CODE_OAUTH_TOKEN: "sk-ant-oat-test",
+        ANTHROPIC_API_KEY: "sk-ant-api-should-be-removed",
+      },
+    });
+
+    expect(spawnImpl).toHaveBeenCalledWith(
+      "claude",
+      ["-p", "--model", "haiku", "--max-turns", "1", "--output-format", "json"],
+      expect.objectContaining({
+        env: expect.not.objectContaining({ ANTHROPIC_API_KEY: "sk-ant-api-should-be-removed" }),
+      })
+    );
+    expect(child.stdin.write).toHaveBeenCalledWith("Venue page text");
+    expect(completion.backend).toBe("cli");
+    expect(completion.text).toContain("Farm Day");
   });
 });

@@ -146,8 +146,10 @@ export async function runScrapeAll(
   console.log(`\n=== Multi-strategy scrape complete ===`);
   console.log(`  Venues: ${successful} with events, ${failed} empty/failed`);
   console.log(`  Events: ${totalEventsFound} found, ${totalEventsSaved} saved, ${totalDupSkipped} dup_skipped`);
-  if (llmSummary.calls > 0) {
-    console.log(`  LLM fallback: ${llmSummary.calls} calls, estimated $${llmSummary.estimatedSpendUsd.toFixed(4)}`);
+  if (llmSummary.calls > 0 || llmSummary.failures > 0 || llmSummary.skips > 0) {
+    console.log(
+      `  LLM fallback: backend=${llmSummary.backend || "none"} calls=${llmSummary.calls} successes=${llmSummary.successes} failures=${llmSummary.failures} skips=${llmSummary.skips} events=${llmSummary.events} estimated $${llmSummary.estimatedSpendUsd.toFixed(4)}`
+    );
   }
   console.log("");
 
@@ -292,7 +294,7 @@ async function scrapeVenueInner(
       // Chromium needs more time (JS rendering)
       const timeout =
         strategy.name === "playwright" ? 60000 :
-        strategy.name === "llm-fallback" ? 45000 :
+        strategy.name === "llm-fallback" ? 100000 :
         strategy.name === "apify-chromium" ? 120000 :
         30000;
 
