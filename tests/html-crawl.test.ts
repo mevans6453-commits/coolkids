@@ -72,7 +72,7 @@ describe("HTML sub-page crawl guards", () => {
 });
 
 describe("per-venue scrape timeout", () => {
-  it("uses 90s on Vercel and 180s when Playwright can run", () => {
+  it("uses 90s on Vercel and 240s when Playwright can run", () => {
     const original = { ...process.env };
     try {
       delete process.env.SCRAPE_VENUE_TIMEOUT_MS;
@@ -83,7 +83,7 @@ describe("per-venue scrape timeout", () => {
       delete process.env.VERCEL_ENV;
       delete process.env.NEXT_RUNTIME;
       delete process.env.COOLKIDS_DISABLE_PLAYWRIGHT;
-      expect(venueTimeoutMs()).toBe(180_000);
+      expect(venueTimeoutMs()).toBe(240_000);
     } finally {
       process.env = original;
     }

@@ -2,13 +2,15 @@
  * Optional Claude Haiku fallback.
  *
  * Runs only after Tribe, JSON-LD, RSS/iCal, HTML, and Playwright all return
- * 0 valid events. Skips silently when ANTHROPIC_API_KEY is missing.
+ * 0 valid events. Prefers the Claude Code CLI when CLAUDE_CODE_OAUTH_TOKEN
+ * is set, otherwise the Anthropic API. Skips silently when neither is set.
  */
 
 import type { VenueConfig } from "../base-scraper";
 import { createServiceClient } from "@/lib/supabase/service";
 import { contentHashUnchanged, hashVenueContent, normalizeVenueText } from "../content-hash";
 import { createVenueFetchContext } from "../fetch-context";
+import { callClaudeCli, selectLlmBackend, type LlmBackend } from "../llm-backend";
 import { LlmRunBudget, defaultLlmBudgetLimits, estimateLlmCostUsd } from "../llm-budget";
 import { extractJsonPayload, parseLlmEvents } from "../llm-parse";
 import { canUseLlmFallback } from "../runtime-env";
@@ -19,6 +21,7 @@ const MAX_OUTPUT_TOKENS = 1200;
 
 let runBudget: LlmRunBudget | null = null;
 let monthlyLoaded = false;
+let runStats = emptyRunStats();
 
 export const llmFallbackStrategy: ScrapeStrategy = {
   name: "llm-fallback",
@@ -26,51 +29,63 @@ export const llmFallbackStrategy: ScrapeStrategy = {
   canAttempt: () => canUseLlmFallback(),
 
   async scrape(config, context): Promise<StrategyResult> {
-    if (!process.env.ANTHROPIC_API_KEY) {
+    const backend = selectLlmBackend();
+    if (!backend || !canUseLlmFallback()) {
       return { events: [], error: null };
     }
-    if (!canUseLlmFallback()) {
-      return { events: [], error: null };
-    }
+    runStats.backend = backend;
 
     try {
       const ctx = context || createVenueFetchContext(config.scrape_url);
       const page = await ctx.getPage();
       if (!page.ok || !page.text) {
-        return { events: [], error: page.error || "No venue page content for LLM fallback" };
+        return skip(config.venue_name, backend, page.error || "no content");
       }
 
       const normalized = normalizeVenueText(page.text);
       if (normalized.length < 40) {
-        console.log(`[LLM] ${config.venue_name}: page text too short after cleanup — skipping`);
-        return { events: [], error: null };
+        return skip(config.venue_name, backend, "no content");
       }
 
       const contentHash = hashVenueContent(page.text);
       const previousHash = await readPreviousHash(config.venue_id);
       if (contentHashUnchanged(contentHash, previousHash)) {
-        console.log(`[LLM] ${config.venue_name}: content hash unchanged — skipping paid call`);
-        return { events: [], error: null };
+        return skip(config.venue_name, backend, "content hash unchanged");
       }
 
       const budget = await getRunBudget();
       const decision = budget.check();
       if (!decision.allowed) {
-        console.log(`[LLM] ${config.venue_name}: ${decision.reason}`);
-        return { events: [], error: null };
+        return skip(config.venue_name, backend, decision.reason);
       }
 
-      const model = process.env.LLM_MODEL?.trim() || DEFAULT_MODEL;
-      const completion = await callAnthropic({
-        model,
-        venueName: config.venue_name,
-        pageUrl: page.url || config.scrape_url,
-        text: normalized,
-      });
+      const model = backend === "cli" ? "haiku" : process.env.LLM_MODEL?.trim() || DEFAULT_MODEL;
+      const prompt = buildPrompt(config.venue_name, page.url || config.scrape_url, normalized);
+      let completion;
+      try {
+        completion =
+          backend === "cli"
+            ? await callClaudeCli({ prompt })
+            : await callAnthropic({
+                model,
+                venueName: config.venue_name,
+                pageUrl: page.url || config.scrape_url,
+                text: normalized,
+              });
+      } catch (callErr) {
+        budget.record(0, 0, 0);
+        runStats.calls += 1;
+        throw callErr;
+      }
 
-      const cost = budget.record(completion.inputTokens, completion.outputTokens);
+      const cost = budget.record(
+        completion.inputTokens,
+        completion.outputTokens,
+        backend === "cli" ? 0 : undefined
+      );
+      runStats.calls += 1;
       console.log(
-        `[LLM] ${config.venue_name}: model=${model} input=${completion.inputTokens} output=${completion.outputTokens} est=$${cost.toFixed(4)} runCalls=${budget.callsThisRun} runSpend=$${budget.estimatedSpendThisRunUsd.toFixed(4)}`
+        `[LLM] ${config.venue_name}: backend=${backend} model=${model} input=${completion.inputTokens} output=${completion.outputTokens} est=$${cost.toFixed(4)} runCalls=${budget.callsThisRun} runSpend=$${budget.estimatedSpendThisRunUsd.toFixed(4)}`
       );
 
       let events: ReturnType<typeof parseLlmEvents> = [];
@@ -78,15 +93,23 @@ export const llmFallbackStrategy: ScrapeStrategy = {
         const payload = extractJsonPayload(completion.text);
         events = parseLlmEvents(payload, config.default_categories, page.url || config.scrape_url);
       } catch (parseErr) {
+        runStats.failures += 1;
         console.log(
-          `[LLM] ${config.venue_name}: could not parse model JSON (${parseErr instanceof Error ? parseErr.message : String(parseErr)})`
+          `[LLM] ${config.venue_name}: error ${parseErr instanceof Error ? parseErr.message : String(parseErr)}`
         );
+      }
+
+      if (events.length === 0) {
+        console.log(`[LLM] ${config.venue_name}: 0 events parsed`);
+      } else {
+        runStats.successes += 1;
+        runStats.events += events.length;
       }
 
       await persistLlmAttempt({
         venueId: config.venue_id,
         contentHash,
-        model,
+        model: `${backend}:${model}`,
         inputTokens: completion.inputTokens,
         outputTokens: completion.outputTokens,
         estimatedCostUsd: cost,
@@ -95,7 +118,10 @@ export const llmFallbackStrategy: ScrapeStrategy = {
 
       return { events, error: null };
     } catch (err) {
-      return { events: [], error: err instanceof Error ? err.message : String(err) };
+      const message = err instanceof Error ? err.message : String(err);
+      runStats.failures += 1;
+      console.log(`[LLM] ${config.venue_name}: error ${message}`);
+      return { events: [], error: message };
     }
   },
 };
@@ -103,13 +129,56 @@ export const llmFallbackStrategy: ScrapeStrategy = {
 export function resetLlmRunBudget(): void {
   runBudget = null;
   monthlyLoaded = false;
+  runStats = emptyRunStats();
 }
 
-export function getLlmRunSummary(): { calls: number; estimatedSpendUsd: number } {
+export function getLlmRunSummary(): {
+  calls: number;
+  estimatedSpendUsd: number;
+  backend: LlmBackend | null;
+  successes: number;
+  failures: number;
+  skips: number;
+  events: number;
+} {
   return {
-    calls: runBudget?.callsThisRun || 0,
+    calls: runBudget?.callsThisRun || runStats.calls,
     estimatedSpendUsd: runBudget?.estimatedSpendThisRunUsd || 0,
+    backend: runStats.backend,
+    successes: runStats.successes,
+    failures: runStats.failures,
+    skips: runStats.skips,
+    events: runStats.events,
   };
+}
+
+function emptyRunStats() {
+  return {
+    backend: null as LlmBackend | null,
+    calls: 0,
+    successes: 0,
+    failures: 0,
+    skips: 0,
+    events: 0,
+  };
+}
+
+function skip(venueName: string, backend: LlmBackend, reason: string): StrategyResult {
+  runStats.skips += 1;
+  console.log(`[LLM] ${venueName}: skipped (${reason})`);
+  return { events: [], error: null };
+}
+
+function buildPrompt(venueName: string, pageUrl: string, text: string): string {
+  return [
+    "Extract upcoming family or community events from venue page text. Return JSON only: {\"events\":[{\"name\":\"\",\"start_date\":\"YYYY-MM-DD\",\"end_date\":null,\"start_time\":null,\"end_time\":null,\"cost\":null,\"description\":null,\"source_url\":null}]}. Use America/New_York calendar dates. Skip hours, closures, and navigation labels. If there are no events, return {\"events\":[]}.",
+    "",
+    `Venue: ${venueName}`,
+    `URL: ${pageUrl}`,
+    "",
+    "Page text:",
+    text,
+  ].join("\n");
 }
 
 async function getRunBudget(): Promise<LlmRunBudget> {
@@ -125,7 +194,7 @@ async function callAnthropic(input: {
   venueName: string;
   pageUrl: string;
   text: string;
-}): Promise<{ text: string; inputTokens: number; outputTokens: number }> {
+}): Promise<{ text: string; inputTokens: number; outputTokens: number; backend: "api" }> {
   const response = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {
@@ -166,6 +235,7 @@ async function callAnthropic(input: {
     text,
     inputTokens: data.usage?.input_tokens || 0,
     outputTokens: data.usage?.output_tokens || 0,
+    backend: "api" as const,
   };
 }
 

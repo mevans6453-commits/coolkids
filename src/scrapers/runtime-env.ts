@@ -23,7 +23,12 @@ export function canUsePlaywright(env: NodeJS.ProcessEnv = process.env): boolean 
 export function canUseLlmFallback(env: NodeJS.ProcessEnv = process.env): boolean {
   if (!isCliScrapeRuntime(env)) return false;
   if (env.COOLKIDS_DISABLE_LLM === "1") return false;
-  return Boolean(env.ANTHROPIC_API_KEY && env.ANTHROPIC_API_KEY.trim());
+  const override = (env.LLM_BACKEND || "").trim().toLowerCase();
+  const hasCliToken = Boolean(env.CLAUDE_CODE_OAUTH_TOKEN && env.CLAUDE_CODE_OAUTH_TOKEN.trim());
+  const hasApiKey = Boolean(env.ANTHROPIC_API_KEY && env.ANTHROPIC_API_KEY.trim());
+  if (override === "cli") return hasCliToken;
+  if (override === "api") return hasApiKey;
+  return hasCliToken || hasApiKey;
 }
 
 /**
@@ -34,5 +39,6 @@ export function canUseLlmFallback(env: NodeJS.ProcessEnv = process.env): boolean
 export function venueTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
   const override = Number(env.SCRAPE_VENUE_TIMEOUT_MS);
   if (Number.isFinite(override) && override > 0) return Math.floor(override);
-  return canUsePlaywright(env) ? 180_000 : 90_000;
+  // CLI Haiku calls can take up to 90s, so leave room after Playwright.
+  return canUsePlaywright(env) ? 240_000 : 90_000;
 }

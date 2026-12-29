@@ -68,9 +68,11 @@ export function scrapeCliHelp(): string {
     "  SUPABASE_SERVICE_ROLE_KEY",
     "",
     "Optional environment:",
-    "  ANTHROPIC_API_KEY   Enables the Claude Haiku fallback after free strategies",
-    "  LLM_MODEL           Defaults to claude-haiku-5-5",
-    "  SCRAPE_VENUE_TIMEOUT_MS  Per-venue cap (default 180000 with Playwright, 90000 otherwise)",
+    "  CLAUDE_CODE_OAUTH_TOKEN  Enables the Claude Code CLI Haiku fallback",
+    "  ANTHROPIC_API_KEY   Fallback API backend if the CLI token is not set",
+    "  LLM_BACKEND         Optional override: cli or api",
+    "  LLM_MODEL           Defaults to claude-haiku-5-5 for the API backend",
+    "  SCRAPE_VENUE_TIMEOUT_MS  Per-venue cap (default 240000 with Playwright, 90000 otherwise)",
   ].join("\n");
 }
 
