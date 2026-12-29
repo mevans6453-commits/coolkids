@@ -25,3 +25,14 @@ export function canUseLlmFallback(env: NodeJS.ProcessEnv = process.env): boolean
   if (env.COOLKIDS_DISABLE_LLM === "1") return false;
   return Boolean(env.ANTHROPIC_API_KEY && env.ANTHROPIC_API_KEY.trim());
 }
+
+/**
+ * Per-venue wall-clock cap for CLI / GitHub Actions.
+ * 90s is enough for the free fetch strategies. Playwright can take up to 60s
+ * and the optional LLM fallback up to 45s, so CLI venues get 180s.
+ */
+export function venueTimeoutMs(env: NodeJS.ProcessEnv = process.env): number {
+  const override = Number(env.SCRAPE_VENUE_TIMEOUT_MS);
+  if (Number.isFinite(override) && override > 0) return Math.floor(override);
+  return canUsePlaywright(env) ? 180_000 : 90_000;
+}

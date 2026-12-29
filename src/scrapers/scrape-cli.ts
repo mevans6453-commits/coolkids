@@ -70,6 +70,7 @@ export function scrapeCliHelp(): string {
     "Optional environment:",
     "  ANTHROPIC_API_KEY   Enables the Claude Haiku fallback after free strategies",
     "  LLM_MODEL           Defaults to claude-haiku-5-5",
+    "  SCRAPE_VENUE_TIMEOUT_MS  Per-venue cap (default 180000 with Playwright, 90000 otherwise)",
   ].join("\n");
 }
 

@@ -21,16 +21,40 @@ export type FetchedResource = {
   error: string | null;
 };
 
+export const HTML_SUBPAGE_LIMIT = 10;
+export const HTML_FETCH_BUDGET = 15;
+
 export type VenueFetchContext = {
   scrapeUrl: string;
   page: FetchedResource | null;
   fetchCount: number;
   fetchedUrls: string[];
+  htmlFetchCount: number;
+  aborted: boolean;
   getPage: () => Promise<FetchedResource>;
   fetchUrl: (url: string, accept?: string) => Promise<FetchedResource>;
   /** Replace the cached venue page with Playwright-rendered HTML. */
   setRenderedPage: (html: string, url?: string) => void;
+  hasVisited: (url: string) => boolean;
+  markVisited: (url: string) => void;
+  canFetchHtmlPage: () => boolean;
+  noteHtmlFetch: () => void;
+  abort: () => void;
 };
+
+/** Strip hash and trailing slash so /events and /events/#top count as the same page. */
+export function normalizeCrawlUrl(url: string): string {
+  try {
+    const parsed = new URL(url.replace(/^webcal:\/\//i, "https://"));
+    parsed.hash = "";
+    if (parsed.pathname.length > 1 && parsed.pathname.endsWith("/")) {
+      parsed.pathname = parsed.pathname.slice(0, -1);
+    }
+    return parsed.toString();
+  } catch {
+    return url.replace(/#.*$/, "").replace(/\/$/, "");
+  }
+}
 
 export function createVenueFetchContext(
   scrapeUrl: string,
@@ -38,17 +62,39 @@ export function createVenueFetchContext(
 ): VenueFetchContext {
   const cache = new Map<string, Promise<FetchedResource>>();
   const fetchedUrls: string[] = [];
+  const visitedUrls = new Set<string>();
   let fetchCount = 0;
+  let htmlFetchCount = 0;
+  let aborted = false;
   let page: FetchedResource | null = null;
 
+  const markVisited = (url: string) => {
+    visitedUrls.add(normalizeCrawlUrl(url));
+  };
+
+  const hasVisited = (url: string) => visitedUrls.has(normalizeCrawlUrl(url));
+
   const fetchUrl = (url: string, accept?: string): Promise<FetchedResource> => {
-    const key = `${url}::${accept || ""}`;
+    if (aborted) {
+      return Promise.resolve({
+        ok: false,
+        status: 0,
+        url,
+        contentType: null,
+        text: "",
+        error: "Venue scrape aborted",
+      });
+    }
+
+    const key = `${normalizeCrawlUrl(url)}::${accept || ""}`;
     const existing = cache.get(key);
     if (existing) return existing;
 
+    markVisited(url);
     const pending = doFetch(url, fetchImpl, accept).then((result) => {
       fetchCount += 1;
       fetchedUrls.push(url);
+      markVisited(result.url || url);
       return result;
     });
     cache.set(key, pending);
@@ -58,6 +104,7 @@ export function createVenueFetchContext(
   const getPage = async (): Promise<FetchedResource> => {
     if (page) return page;
     page = await fetchUrl(normalizeFetchUrl(scrapeUrl));
+    markVisited(scrapeUrl);
     return page;
   };
 
@@ -80,10 +127,25 @@ export function createVenueFetchContext(
     get fetchCount() {
       return fetchCount;
     },
+    get htmlFetchCount() {
+      return htmlFetchCount;
+    },
+    get aborted() {
+      return aborted;
+    },
     fetchedUrls,
     getPage,
     fetchUrl,
     setRenderedPage,
+    hasVisited,
+    markVisited,
+    canFetchHtmlPage: () => !aborted && htmlFetchCount < HTML_FETCH_BUDGET,
+    noteHtmlFetch: () => {
+      htmlFetchCount += 1;
+    },
+    abort: () => {
+      aborted = true;
+    },
   };
 }
 

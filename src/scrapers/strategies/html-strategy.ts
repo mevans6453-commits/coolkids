@@ -18,7 +18,13 @@ import {
   isNonEventHeading,
   stripHtml,
 } from "../parse-utils";
-import { createVenueFetchContext } from "../fetch-context";
+import {
+  createVenueFetchContext,
+  HTML_FETCH_BUDGET,
+  HTML_SUBPAGE_LIMIT,
+  normalizeCrawlUrl,
+  type VenueFetchContext,
+} from "../fetch-context";
 import { parseJsonLdEvents } from "./jsonld-strategy";
 import { currentYearInNewYork, parseIsoEventDateTime } from "../timezone";
 import { resolveUrl as resolveAgainstBase } from "../feed-discovery";
@@ -31,6 +37,9 @@ export const htmlStrategy: ScrapeStrategy = {
   async scrape(config, context): Promise<StrategyResult> {
     try {
       const ctx = context || createVenueFetchContext(config.scrape_url);
+      if (ctx.aborted) {
+        return { events: [], error: "Venue scrape aborted" };
+      }
       const page = await ctx.getPage();
 
       if (!page.ok) {
@@ -45,7 +54,11 @@ export const htmlStrategy: ScrapeStrategy = {
         return { events, error: null };
       }
 
-      const events = await parseHtmlForEvents(html, config.default_categories, config.scrape_url, ctx);
+      ctx.markVisited(config.scrape_url);
+      ctx.noteHtmlFetch();
+      const events = await parseHtmlForEvents(html, config.default_categories, config.scrape_url, ctx, {
+        followSubpages: true,
+      });
       return { events, error: null };
     } catch (err) {
       return { events: [], error: err instanceof Error ? err.message : String(err) };
@@ -58,7 +71,8 @@ export async function parseHtmlForEvents(
   html: string,
   defaultCategories: string[],
   scrapeUrl?: string,
-  context?: ReturnType<typeof createVenueFetchContext>
+  context?: VenueFetchContext,
+  options: { followSubpages?: boolean } = {}
 ): Promise<ScrapedEvent[]> {
   const currentYear = currentYearInNewYork();
   const events: ScrapedEvent[] = [];
@@ -131,7 +145,8 @@ export async function parseHtmlForEvents(
   // Pass 4: If still no events, look for event links and follow sub-pages
   // Handles sites like etowahmill.com where /events is just navigation
   // and real data lives on /event/denimfest, /event/wildlife-expo, etc.
-  if (events.length === 0 && scrapeUrl) {
+  // Only the venue page may follow event sub-pages. Sub-pages never crawl further.
+  if (events.length === 0 && scrapeUrl && options.followSubpages !== false) {
     const subPageEvents = await followEventLinks(html, scrapeUrl, defaultCategories, context);
     events.push(...subPageEvents);
   }
@@ -144,9 +159,11 @@ async function followEventLinks(
   indexHtml: string,
   scrapeUrl: string,
   defaultCategories: string[],
-  context?: ReturnType<typeof createVenueFetchContext>
+  context?: VenueFetchContext
 ): Promise<ScrapedEvent[]> {
   const events: ScrapedEvent[] = [];
+  const ctx = context || createVenueFetchContext(scrapeUrl);
+  ctx.markVisited(scrapeUrl);
 
   try {
     const baseUrl = new URL(scrapeUrl);
@@ -162,7 +179,6 @@ async function followEventLinks(
       /\/show\//i,         // /show/something
     ];
 
-    const seenUrls = new Set<string>();
     const eventUrls: string[] = [];
 
     let linkMatch;
@@ -185,29 +201,31 @@ async function followEventLinks(
         // Must match event URL pattern
         if (!eventUrlPatterns.some(p => p.test(url.pathname))) continue;
 
-        // Skip the index page itself
-        if (url.pathname === baseUrl.pathname) continue;
+        const normalized = normalizeCrawlUrl(url.toString());
+        // Skip the venue page itself and any URL already fetched this venue.
+        if (normalized === normalizeCrawlUrl(scrapeUrl) || ctx.hasVisited(normalized)) continue;
 
-        // Dedupe
-        const key = url.pathname;
-        if (seenUrls.has(key)) continue;
-        seenUrls.add(key);
-
-        eventUrls.push(href);
+        ctx.markVisited(normalized);
+        eventUrls.push(normalized);
       } catch { continue; }
     }
 
     if (eventUrls.length === 0) return events;
 
-    console.log(`  [HTML] Found ${eventUrls.length} event sub-page links, fetching up to 10...`);
+    const remainingBudget = Math.max(0, HTML_FETCH_BUDGET - ctx.htmlFetchCount);
+    const fetchLimit = Math.min(HTML_SUBPAGE_LIMIT, remainingBudget, eventUrls.length);
+    console.log(`  [HTML] Found ${eventUrls.length} event sub-page links, fetching up to ${fetchLimit}...`);
 
-    // Fetch up to 10 sub-pages
-    const toFetch = eventUrls.slice(0, 10);
+    const toFetch = eventUrls.slice(0, fetchLimit);
     for (const url of toFetch) {
+      if (ctx.aborted || !ctx.canFetchHtmlPage()) {
+        console.log(`  [HTML] Stopping sub-page crawl (budget ${ctx.htmlFetchCount}/${HTML_FETCH_BUDGET})`);
+        break;
+      }
+
       try {
-        const resp = context
-          ? await context.fetchUrl(url)
-          : await createVenueFetchContext(url).getPage();
+        ctx.noteHtmlFetch();
+        const resp = await ctx.fetchUrl(url);
         if (!resp.ok) continue;
 
         const subHtml = resp.text;
@@ -222,8 +240,10 @@ async function followEventLinks(
           continue;
         }
 
-        // Fall back to heading-based extraction
-        const subEvents = await parseHtmlForEvents(subHtml, defaultCategories, url, context);
+        // Fall back to heading-based extraction. Do not follow more sub-pages.
+        const subEvents = await parseHtmlForEvents(subHtml, defaultCategories, url, ctx, {
+          followSubpages: false,
+        });
         if (subEvents.length > 0) {
           for (const e of subEvents) {
             e.source_url = url;

@@ -18,6 +18,7 @@ import { createVenueFetchContext, type VenueFetchContext } from "./fetch-context
 import { mergeVenueConfigs, venueMatchesQuery, type DbVenueRow } from "./venue-configs";
 import { closePlaywrightBrowser } from "./strategies/playwright-strategy";
 import { getLlmRunSummary, resetLlmRunBudget } from "./strategies/llm-fallback-strategy";
+import { venueTimeoutMs } from "./runtime-env";
 
 // High sanity cap so libraries/festivals can publish many events on one day,
 // while still blocking runaway parser noise.
@@ -165,11 +166,42 @@ async function scrapeVenue(
   forceDetect: boolean,
   dryRun: boolean
 ): Promise<VenueScrapeResult> {
+  const context = createVenueFetchContext(config.scrape_url);
+  const timeoutMs = venueTimeoutMs();
+
+  try {
+    return await withTimeout(
+      scrapeVenueInner(config, forceDetect, dryRun, context),
+      timeoutMs,
+      `${config.venue_name} venue scrape`
+    );
+  } catch (err) {
+    context.abort();
+    const message = err instanceof Error ? err.message : String(err);
+    console.log(`[Engine]   ${config.venue_name} failed: ${message} — moving on`);
+    return {
+      venue_id: config.venue_id,
+      venue_name: config.venue_name,
+      strategy_used: null,
+      events_found: 0,
+      events_saved: 0,
+      events_raw: 0,
+      error: message,
+      attempts: [],
+    };
+  }
+}
+
+async function scrapeVenueInner(
+  config: VenueConfig,
+  forceDetect: boolean,
+  dryRun: boolean,
+  context: VenueFetchContext
+): Promise<VenueScrapeResult> {
   const attempts: StrategyAttempt[] = [];
   const attemptRunIds = new Map<string, string>();
   let winningStrategy: string | null = null;
   let winningEvents: ScrapedEvent[] = [];
-  const context = createVenueFetchContext(config.scrape_url);
 
   console.log(`[Engine] Scraping: ${config.venue_name}`);
 
