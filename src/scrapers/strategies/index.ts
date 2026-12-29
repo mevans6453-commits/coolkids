@@ -11,6 +11,8 @@ import { jsonldStrategy } from "./jsonld-strategy";
 import { icalStrategy } from "./ical-strategy";
 import { rssStrategy } from "./rss-strategy";
 import { htmlStrategy } from "./html-strategy";
+import { playwrightStrategy } from "./playwright-strategy";
+import { llmFallbackStrategy } from "./llm-fallback-strategy";
 import { firecrawlStrategy } from "./firecrawl-strategy";
 import { apifyStrategy } from "./apify-strategy";
 import { apifyChromiumStrategy } from "./apify-chromium-strategy";
@@ -34,9 +36,12 @@ export const ALL_STRATEGIES: ScrapeStrategy[] = [
   icalStrategy,             // #3 iCal feeds, including discovered .ics
   rssStrategy,              // #4 RSS/Atom feeds, including LibCal
   htmlStrategy,             // #5 HTML fallback
+  playwrightStrategy,       // #6 Headless Chromium for JS calendars (CLI / GitHub Actions only)
+  llmFallbackStrategy,      // #7 Optional Claude Haiku fallback after every free strategy
 ];
 
 export const STRUCTURED_STRATEGY_NAMES = ["tribe", "jsonld", "ical", "rss"];
+export const LAST_RESORT_STRATEGY_NAMES = ["html", "playwright", "llm-fallback"];
 
 export function isPaidStrategy(name: string | null | undefined): boolean {
   return !!name && PAID_STRATEGY_NAMES.includes(name);
