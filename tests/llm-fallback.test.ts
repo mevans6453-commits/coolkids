@@ -2,7 +2,7 @@ import { EventEmitter } from "events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { contentHashUnchanged, hashVenueContent, normalizeVenueText } from "@/scrapers/content-hash";
 import { callClaudeCli, cliChildEnv, parseClaudeCliJson, selectLlmBackend } from "@/scrapers/llm-backend";
-import { canMakeLlmCall, estimateLlmCostUsd, LlmRunBudget } from "@/scrapers/llm-budget";
+import { canMakeLlmCall, defaultLlmBudgetLimits, estimateLlmCostUsd, LlmRunBudget } from "@/scrapers/llm-budget";
 import { extractJsonPayload, parseLlmEvents } from "@/scrapers/llm-parse";
 import { canUseLlmFallback } from "@/scrapers/runtime-env";
 import { llmFallbackStrategy } from "@/scrapers/strategies/llm-fallback-strategy";
@@ -54,25 +54,58 @@ describe("LLM content-hash cache", () => {
 });
 
 describe("LLM hard caps", () => {
+  it("defaults to 30 calls per run and 500 calls per month", () => {
+    const limits = defaultLlmBudgetLimits({ NODE_ENV: "test" });
+    expect(limits.maxCallsPerRun).toBe(30);
+    expect(limits.maxCallsPerMonth).toBe(500);
+    expect(limits.maxSpendPerMonthUsd).toBe(2);
+  });
+
+  it("reads call caps from the environment", () => {
+    const limits = defaultLlmBudgetLimits({
+      NODE_ENV: "test",
+      LLM_MAX_CALLS_PER_RUN: "40",
+      LLM_MAX_CALLS_PER_MONTH: "600",
+    });
+    expect(limits.maxCallsPerRun).toBe(40);
+    expect(limits.maxCallsPerMonth).toBe(600);
+  });
+
   it("blocks calls after the per-run limit", () => {
     const decision = canMakeLlmCall(
-      { callsThisRun: 12, callsThisMonth: 12, spendThisMonthUsd: 0.01 },
-      { maxCallsPerRun: 12, maxCallsPerMonth: 250, maxSpendPerMonthUsd: 2 }
+      { callsThisRun: 30, callsThisMonth: 30, spendThisMonthUsd: 0.01 },
+      { maxCallsPerRun: 30, maxCallsPerMonth: 500, maxSpendPerMonthUsd: 2 }
     );
     expect(decision.allowed).toBe(false);
     if (!decision.allowed) expect(decision.reason).toMatch(/Per-run/);
   });
 
+  it("blocks calls after the monthly call cap", () => {
+    const decision = canMakeLlmCall(
+      { callsThisRun: 1, callsThisMonth: 500, spendThisMonthUsd: 0.5 },
+      { maxCallsPerRun: 30, maxCallsPerMonth: 500, maxSpendPerMonthUsd: 2 }
+    );
+    expect(decision.allowed).toBe(false);
+    if (!decision.allowed) expect(decision.reason).toMatch(/Monthly LLM call cap/);
+  });
+
   it("blocks calls after the monthly spend ceiling", () => {
     const budget = new LlmRunBudget(
       { callsThisMonth: 10, spendThisMonthUsd: 2 },
-      { maxCallsPerRun: 12, maxCallsPerMonth: 250, maxSpendPerMonthUsd: 2 }
+      { maxCallsPerRun: 30, maxCallsPerMonth: 500, maxSpendPerMonthUsd: 2 }
     );
     expect(budget.check().allowed).toBe(false);
   });
 
   it("estimates Haiku cost from token usage", () => {
     expect(estimateLlmCostUsd(1_000_000, 1_000_000)).toBe(0.6);
+  });
+
+  it("keeps 500 typical Haiku calls under the $2 monthly estimate cap", () => {
+    // Page text is capped at 12,000 characters, so a full prompt stays well
+    // under 8,000 input tokens. Output is capped at 1,200 tokens on the API.
+    const typicalCallUsd = estimateLlmCostUsd(8_000, 1_200);
+    expect(typicalCallUsd * 500).toBeLessThan(2);
   });
 });
 
