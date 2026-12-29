@@ -5,6 +5,8 @@ import { ChevronLeft, ChevronRight, Star, Hand } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useAuth } from "./auth-provider";
 import type { Event } from "@/lib/types";
+import Link from "next/link";
+import { eventPath } from "@/lib/event-slug";
 
 type Props = {
   events: Event[];
@@ -157,9 +159,10 @@ export default function EventCalendar({ events, interactionCounts }: Props) {
                 {dayEvents.slice(0, 3).map((e) => {
                   const isAttending = attendingIds.has(e.id);
                   return (
-                    <div
+                    <Link
                       key={e.id}
-                      className={`truncate rounded px-1 py-0.5 text-[10px] leading-tight sm:text-xs ${
+                      href={eventPath(e)}
+                      className={`block truncate rounded px-1 py-0.5 text-[10px] leading-tight sm:text-xs ${
                         isAttending
                           ? "bg-blue-100 font-medium text-blue-800"
                           : e.is_free
@@ -170,7 +173,7 @@ export default function EventCalendar({ events, interactionCounts }: Props) {
                     >
                       {isAttending && <Hand className="mr-0.5 inline h-2.5 w-2.5" />}
                       {e.name}
-                    </div>
+                    </Link>
                   );
                 })}
                 {dayEvents.length > 3 && (

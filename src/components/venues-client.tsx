@@ -10,6 +10,8 @@ import {
   EyeOff as HideIcon,
 } from "lucide-react";
 import { getCategoryBadgeClasses, getCategoryShortLabel } from "@/lib/category-colors";
+import Link from "next/link";
+import { eventPath } from "@/lib/event-slug";
 
 type VenueEvent = {
   id: string;
@@ -40,6 +42,11 @@ export default function VenuesClient({ venues, eventCounts, eventsByVenue }: Pro
   const [togglingId, setTogglingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedVenueId, setExpandedVenueId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const hash = window.location.hash.replace("#venue-", "");
+    if (hash) setExpandedVenueId(hash);
+  }, []);
 
   // Load hidden venues when user becomes available
   useEffect(() => {
@@ -231,6 +238,7 @@ export default function VenuesClient({ venues, eventCounts, eventsByVenue }: Pro
           return (
             <div
               key={venue.id}
+              id={`venue-${venue.id}`}
               className={`rounded-xl border bg-white transition-all ${
                 isHidden ? "opacity-40 border-gray-200" : isExpanded ? "border-[var(--primary)]/30 shadow-sm" : "border-gray-200 hover:border-gray-300"
               }`}
@@ -348,9 +356,12 @@ export default function VenuesClient({ venues, eventCounts, eventsByVenue }: Pro
                           }`}
                         >
                           <div className="flex-1 min-w-0">
-                            <span className={`text-sm font-medium ${isEventHidden ? "line-through text-gray-400" : "text-gray-900"}`}>
+                            <Link
+                              href={eventPath(event)}
+                              className={`text-sm font-medium hover:text-[var(--primary)] ${isEventHidden ? "line-through text-gray-400" : "text-gray-900"}`}
+                            >
                               {event.name}
-                            </span>
+                            </Link>
                             <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-500">
                               <span className="flex items-center gap-1">
                                 <Calendar className="h-3 w-3" />

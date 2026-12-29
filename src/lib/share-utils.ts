@@ -1,4 +1,5 @@
 import type { Event } from "./types";
+import { eventPath } from "./event-slug";
 
 /**
  * Share an event using the native share sheet (mobile) or clipboard (desktop).
@@ -9,7 +10,7 @@ export async function shareEvent(
   origin?: string
 ): Promise<"shared" | "copied" | "failed"> {
   const base = origin || (typeof window !== "undefined" ? window.location.origin : "");
-  const url = `${base}/events?event=${event.id}`;
+  const url = `${base}${eventPath(event)}`;
   const text = `Check out ${event.name}${event.venue ? ` at ${event.venue.name}` : ""} on CoolKids!`;
 
   // Try native share (mobile)

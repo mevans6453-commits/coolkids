@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Menu, X } from "lucide-react";
 import { useAuth } from "./auth-provider";
+import Link from "next/link";
 
 export default function MobileNav() {
   const [open, setOpen] = useState(false);
@@ -21,13 +22,13 @@ export default function MobileNav() {
       {open && (
         <div className="absolute left-0 right-0 top-16 z-50 border-b border-[var(--border)] bg-white shadow-lg">
           <nav className="flex flex-col px-4 py-3">
-            <a
+            <Link
               href="/events"
               onClick={() => setOpen(false)}
               className="rounded-lg px-4 py-3 text-base font-medium text-gray-700 hover:bg-gray-50"
             >
               Events
-            </a>
+            </Link>
             <a
               href="/this-weekend"
               onClick={() => setOpen(false)}

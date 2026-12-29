@@ -1,5 +1,7 @@
+import Link from "next/link";
 import type { Event } from "@/lib/types";
 import { MapPin, ExternalLink } from "lucide-react";
+import { eventPath } from "@/lib/event-slug";
 import { formatDateRange } from "@/lib/event-utils";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { getCategoryBadgeClasses, getCategoryShortLabel } from "@/lib/category-colors";
@@ -66,7 +68,11 @@ export default function EventCard({ event, starCount, attendingCount, onHide, vi
           <div className="min-w-0 flex-1">
             {/* Name + badges */}
             <div className="flex flex-wrap items-baseline gap-1.5">
-              <h3 className="text-base font-semibold text-gray-900">{decodeHtmlEntities(event.name)}</h3>
+              <h3 className="text-base font-semibold text-gray-900">
+                <Link href={eventPath(event)} className="hover:text-[var(--primary)]">
+                  {decodeHtmlEntities(event.name)}
+                </Link>
+              </h3>
               {scaleBadge && (
                 <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${scaleBadge.classes}`}>
                   {scaleBadge.label}
@@ -163,7 +169,11 @@ export default function EventCard({ event, starCount, attendingCount, onHide, vi
       </div>
 
       <div className="flex flex-1 flex-col px-5 pb-5 pt-3">
-        <h3 className="text-lg font-semibold text-gray-900">{decodeHtmlEntities(event.name)}</h3>
+        <h3 className="text-lg font-semibold text-gray-900">
+          <Link href={eventPath(event)} className="hover:text-[var(--primary)]">
+            {decodeHtmlEntities(event.name)}
+          </Link>
+        </h3>
 
         {event.description && (
           <p className="mt-1 line-clamp-2 text-sm text-gray-600">{decodeHtmlEntities(event.description)}</p>

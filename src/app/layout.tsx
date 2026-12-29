@@ -7,6 +7,8 @@ import MobileNav from "@/components/mobile-nav";
 import AdminMenu from "@/components/admin-menu";
 import ServiceWorkerRegister from "@/components/sw-register";
 import PWAInstallPrompt from "@/components/pwa-install-prompt";
+import NewsletterSignup from "@/components/newsletter-signup";
+import CalendarSubscribe from "@/components/calendar-subscribe";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -80,6 +82,10 @@ export default function RootLayout({
         {/* Footer */}
         <footer className="border-t border-[var(--border)] bg-gray-50 py-10">
           <div className="mx-auto max-w-6xl px-4">
+            <div className="mb-8 grid gap-4 lg:grid-cols-2">
+              <NewsletterSignup source="footer" compact />
+              <CalendarSubscribe compact />
+            </div>
             <div className="grid gap-8 sm:grid-cols-3">
               {/* Explore */}
               <div>
@@ -120,8 +126,13 @@ export default function RootLayout({
                       href="/subscribe"
                       className="hover:text-[var(--primary)]"
                     >
-                      Newsletter
+                      Sign in
                     </Link>
+                  </li>
+                  <li>
+                    <a href="/calendar.ics" className="hover:text-[var(--primary)]">
+                      Calendar feed
+                    </a>
                   </li>
                 </ul>
               </div>

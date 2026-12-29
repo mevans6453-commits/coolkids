@@ -1,10 +1,14 @@
 import { Suspense } from "react";
+import { redirect } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import type { Event } from "@/lib/types";
 import { Calendar } from "lucide-react";
 import EventsClient from "@/components/events-client";
+import CalendarSubscribe from "@/components/calendar-subscribe";
 import { displayStartTime } from "@/lib/event-quality";
 import { todayInNewYork } from "@/scrapers/timezone";
+import { eventPath } from "@/lib/event-slug";
+import { isPublicEvent } from "@/lib/event-visibility";
 
 export const metadata = {
   title: "Events - CoolKids",
@@ -14,7 +18,23 @@ export const metadata = {
 // Events page — shows upcoming family events from the database
 export const revalidate = 300; // Refresh data every 5 minutes
 
-export default async function EventsPage() {
+export default async function EventsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ event?: string }>;
+}) {
+  const { event: legacyEventId } = await searchParams;
+  if (legacyEventId) {
+    const { data: legacyEvent } = await supabase
+      .from("events")
+      .select("id, name, status, event_type")
+      .eq("id", legacyEventId)
+      .maybeSingle();
+    if (legacyEvent && isPublicEvent(legacyEvent as Event)) {
+      redirect(eventPath(legacyEvent as Event));
+    }
+  }
+
   // Fetch all upcoming events with venue info
   const today = todayInNewYork();
   const { data: events, error } = await supabase
@@ -54,6 +74,9 @@ export default async function EventsPage() {
       <p className="mt-2 text-gray-600">
         Family-friendly events in Cherokee County & North Georgia
       </p>
+      <div className="mt-4">
+        <CalendarSubscribe />
+      </div>
 
       {error && (
         <div className="mt-6 rounded-lg bg-red-50 p-4 text-red-700">

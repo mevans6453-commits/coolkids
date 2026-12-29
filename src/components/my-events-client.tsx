@@ -12,6 +12,8 @@ import {
 import { formatDateRange } from "@/lib/event-utils";
 import { shareEvent } from "@/lib/share-utils";
 import type { Event } from "@/lib/types";
+import Link from "next/link";
+import { eventPath } from "@/lib/event-slug";
 
 // -----------------------------------------------
 // Types
@@ -280,7 +282,7 @@ function MyEventsList({ attending, starred, attendingIds, starredIds, removing, 
         </h2>
         {attending.length === 0 ? (
           <p className="mt-4 text-sm text-gray-500">
-            No events yet. Browse <a href="/events" className="text-blue-600 hover:underline">upcoming events</a> and click &quot;I&apos;m Going&quot;.
+            No events yet. Browse <Link href="/events" className="text-blue-600 hover:underline">upcoming events</Link> and click &quot;I&apos;m Going&quot;.
           </p>
         ) : (
           <div className="mt-4 space-y-2">
@@ -306,7 +308,7 @@ function MyEventsList({ attending, starred, attendingIds, starredIds, removing, 
         </h2>
         {starred.length === 0 ? (
           <p className="mt-4 text-sm text-gray-500">
-            No starred events yet. Browse <a href="/events" className="text-blue-600 hover:underline">upcoming events</a> and click the star button.
+            No starred events yet. Browse <Link href="/events" className="text-blue-600 hover:underline">upcoming events</Link> and click the star button.
           </p>
         ) : (
           <div className="mt-4 space-y-2">
@@ -374,7 +376,11 @@ function MiniEventRow({
 
       {/* Content */}
       <div className="min-w-0 flex-1">
-        <h3 className="font-semibold text-gray-900">{event.name}</h3>
+        <h3 className="font-semibold text-gray-900">
+          <Link href={eventPath(event)} className="hover:text-[var(--primary)]">
+            {event.name}
+          </Link>
+        </h3>
         <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
           {event.venue && (
             <span className="flex items-center gap-1">
@@ -650,7 +656,11 @@ function MyEventsCalendar({ attending, starred, attendingIds, starredIds, removi
         <div className="mt-3 rounded-lg border border-gray-200 bg-white p-4">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0 flex-1">
-              <h4 className="font-semibold text-gray-900">{selectedEvent.name}</h4>
+              <h4 className="font-semibold text-gray-900">
+                <Link href={eventPath(selectedEvent)} className="hover:text-[var(--primary)]">
+                  {selectedEvent.name}
+                </Link>
+              </h4>
               <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
                 {selectedEvent.venue && (
                   <span className="flex items-center gap-1">
