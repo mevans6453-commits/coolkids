@@ -127,7 +127,7 @@ async function main() {
   if (allEvents) {
     console.log(`Total events in database: ${allEvents.length}\n`);
     for (const e of allEvents) {
-      const venueName = (e as any).venues?.name || "Unknown";
+      const venueName = (e as { venues?: { name?: string } | null }).venues?.name || "Unknown";
       console.log(`  ${e.start_date} | ${venueName} | ${e.name}`);
     }
   }

@@ -71,7 +71,7 @@ export default function SuggestVenueForm() {
           Thanks for the suggestion!
         </h3>
         <p className="mt-2 text-gray-600">
-          We'll check it out and add it to CoolKids if it's a good fit for local
+          We&apos;ll check it out and add it to CoolKids if it&apos;s a good fit for local
           families.
         </p>
         <button

@@ -3,13 +3,14 @@
  *
  * Save used to match only within one venue, so two library rows that share a
  * calendar URL could both insert the same events. This index skips a new
- * event when another venue already has the same normalized title and date
- * (and time, when both have one) or the same source URL.
+ * event when another venue already has the same or a near-duplicate title
+ * on overlapping dates (and time, when both have one) or the same source URL.
  */
 
 export type DedupeEvent = {
   name: string;
   start_date: string;
+  end_date?: string | null;
   start_time?: string | null;
   source_url?: string | null;
   venue_id?: string | null;
@@ -19,6 +20,21 @@ export type DedupeDecision =
   | { duplicate: false }
   | { duplicate: true; reason: string };
 
+const TITLE_STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "of",
+  "and",
+  "or",
+  "for",
+  "to",
+  "at",
+  "in",
+  "on",
+  "with",
+]);
+
 export function normalizeEventTitle(name: string): string {
   return name
     .toLowerCase()
@@ -27,6 +43,44 @@ export function normalizeEventTitle(name: string): string {
     .replace(/[^a-z0-9\s]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+export function significantTitleTokens(name: string): string[] {
+  return normalizeEventTitle(name)
+    .split(" ")
+    .filter((token) => token && !TITLE_STOPWORDS.has(token) && !/^\d+$/.test(token));
+}
+
+export function titlesAreNearDuplicates(a: string, b: string): boolean {
+  const left = normalizeEventTitle(a);
+  const right = normalizeEventTitle(b);
+  if (!left || !right) return false;
+  if (left === right) return true;
+
+  const shorter = left.length <= right.length ? left : right;
+  const longer = left.length <= right.length ? right : left;
+  if (shorter.length >= 12 && longer.includes(shorter)) return true;
+
+  const leftTokens = significantTitleTokens(a);
+  const rightTokens = significantTitleTokens(b);
+  if (leftTokens.length < 2 || rightTokens.length < 2) return false;
+
+  const rightSet = new Set(rightTokens);
+  const shared = leftTokens.filter((token) => rightSet.has(token)).length;
+  const minSize = Math.min(leftTokens.length, rightTokens.length);
+  return shared / minSize >= 0.8;
+}
+
+export function eventDateSpan(event: DedupeEvent): { start: string; end: string } {
+  const start = event.start_date;
+  const end = event.end_date && event.end_date >= start ? event.end_date : start;
+  return { start, end };
+}
+
+export function datesOverlap(a: DedupeEvent, b: DedupeEvent): boolean {
+  const left = eventDateSpan(a);
+  const right = eventDateSpan(b);
+  return left.start <= right.end && right.start <= left.end;
 }
 
 export function normalizeEventTime(time: string | null | undefined): string | null {
@@ -53,17 +107,11 @@ export function normalizeSourceUrl(url: string | null | undefined): string | nul
 }
 
 export class EventDedupeIndex {
-  private readonly byTitleDate = new Map<string, DedupeEvent[]>();
+  private readonly events: DedupeEvent[] = [];
   private readonly bySourceUrl = new Map<string, DedupeEvent>();
 
   add(event: DedupeEvent): void {
-    const title = normalizeEventTitle(event.name);
-    if (title && event.start_date) {
-      const key = titleDateKey(title, event.start_date);
-      const list = this.byTitleDate.get(key) || [];
-      list.push(event);
-      this.byTitleDate.set(key, list);
-    }
+    this.events.push(event);
 
     const source = normalizeSourceUrl(event.source_url);
     if (source && !this.bySourceUrl.has(source)) {
@@ -90,19 +138,22 @@ export class EventDedupeIndex {
       }
     }
 
-    const title = normalizeEventTitle(event.name);
-    if (!title || !event.start_date) return { duplicate: false };
+    if (!event.name || !event.start_date) return { duplicate: false };
 
-    const matches = this.byTitleDate.get(titleDateKey(title, event.start_date)) || [];
     const incomingTime = normalizeEventTime(event.start_time);
 
-    for (const existing of matches) {
+    for (const existing of this.events) {
       if (currentVenueId && existing.venue_id === currentVenueId) continue;
+      if (!datesOverlap(event, existing)) continue;
+      if (!titlesAreNearDuplicates(event.name, existing.name)) continue;
       const existingTime = normalizeEventTime(existing.start_time);
       if (incomingTime && existingTime && incomingTime !== existingTime) continue;
+      const exact = normalizeEventTitle(event.name) === normalizeEventTitle(existing.name);
       return {
         duplicate: true,
-        reason: `same title and date already saved${existing.venue_id ? " for another venue" : ""}`,
+        reason: exact
+          ? `same title and date already saved${existing.venue_id ? " for another venue" : ""}`
+          : `near-duplicate title already saved${existing.venue_id ? " for another venue" : ""}`,
       };
     }
 

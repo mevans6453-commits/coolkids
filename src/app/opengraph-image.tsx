@@ -115,7 +115,7 @@ export default async function Image() {
             display: "flex",
           }}
         >
-          Built for local families | coolkids-three.vercel.app
+          Built for local families | cool-kids.io
         </div>
       </div>
     ),

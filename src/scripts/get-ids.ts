@@ -13,6 +13,6 @@ for (const line of envContent.split("\n")) {
 const sb = createClient(env["NEXT_PUBLIC_SUPABASE_URL"], env["NEXT_PUBLIC_SUPABASE_ANON_KEY"]);
 async function main() {
   const { data } = await sb.from("venues").select("id, name").order("name");
-  data?.forEach((v: any) => console.log(v.id + " | " + v.name));
+  data?.forEach((v: { id: string; name: string }) => console.log(v.id + " | " + v.name));
 }
 main();

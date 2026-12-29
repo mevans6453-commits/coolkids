@@ -3,6 +3,11 @@ import AddEventForm from "@/components/admin/add-event-form";
 
 export const revalidate = 0;
 
+export const metadata = {
+  title: "Add Event - CoolKids",
+  description: "Add a family event to CoolKids.",
+};
+
 export default async function AdminAddEventPage() {
   const supabase = await createClient();
 

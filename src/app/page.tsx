@@ -6,6 +6,12 @@ import DadJoke from "@/components/dad-joke";
 
 export const revalidate = 300; // Refresh every 5 minutes
 
+export const metadata = {
+  title: "CoolKids - Family Events in Cherokee County & North Georgia",
+  description:
+    "Find the best family-friendly events near Canton, GA. Farms, museums, parks, festivals, and more — personalized for your kids.",
+};
+
 // Homepage — introduces CoolKids and highlights key features
 export default async function HomePage() {
   // Fetch all dad jokes and pick today's. Wrapped in try/catch so a database

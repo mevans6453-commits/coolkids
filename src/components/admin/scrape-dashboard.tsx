@@ -4,6 +4,7 @@ import { useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Play, RefreshCw, ChevronDown, ChevronUp, Check, Trash2, RotateCcw, Link, Search, X, ExternalLink } from "lucide-react";
+import { isJunkSaveTitle, prepareEventForSave } from "@/lib/event-quality";
 
 // -----------------------------------------------
 // Types
@@ -274,14 +275,25 @@ export default function ScrapeDashboard({ venues, scrapeRuns, events, suggestion
       return;
     }
 
-    // Create the event in the events table (events.start_time, not time_text)
-    const { error } = await supabase.from("events").insert({
+    const prepared = prepareEventForSave({
       name: suggestion.event_name,
+      description: suggestion.description || null,
+      start_time: suggestion.event_time || null,
+      end_time: null,
+    });
+    if (isJunkSaveTitle(prepared.name)) {
+      alert("That suggestion title looks like a date, image caption, or other non-event text.");
+      return;
+    }
+
+    // Create the event in the events table (events.start_time)
+    const { error } = await supabase.from("events").insert({
+      name: prepared.name,
       venue_id: venueId,
       start_date: suggestion.event_date || new Date().toISOString().split("T")[0],
-      start_time: suggestion.event_time || null,
+      start_time: prepared.start_time,
       cost: suggestion.cost || null,
-      description: suggestion.description || null,
+      description: prepared.description,
       source_url: suggestion.event_url || null,
       status: "published",
       event_type: "event",

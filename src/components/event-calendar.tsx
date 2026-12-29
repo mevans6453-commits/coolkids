@@ -188,7 +188,7 @@ export default function EventCalendar({ events, interactionCounts }: Props) {
       <div className="mt-3 flex flex-wrap gap-4 text-xs text-gray-500">
         <div className="flex items-center gap-1">
           <div className="h-3 w-3 rounded bg-blue-100" />
-          <span>You're going</span>
+          <span>You&apos;re going</span>
         </div>
         <div className="flex items-center gap-1">
           <div className="h-3 w-3 rounded bg-green-50 ring-1 ring-green-200" />

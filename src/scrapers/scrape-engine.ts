@@ -13,6 +13,11 @@
 import type { ScrapedEvent, VenueConfig } from "./base-scraper";
 import { ALL_STRATEGIES, getStrategy, isPaidStrategy, LAST_RESORT_STRATEGY_NAMES, STRUCTURED_STRATEGY_NAMES } from "./strategies";
 import { validateScrapedEvents } from "./parse-utils";
+import {
+  isJunkSaveTitle,
+  notForKidsReason,
+  prepareEventForSave,
+} from "@/lib/event-quality";
 import { createServiceClient } from "@/lib/supabase/service";
 import { createVenueFetchContext, type VenueFetchContext } from "./fetch-context";
 import { mergeVenueConfigs, venueMatchesQuery, type DbVenueRow } from "./venue-configs";
@@ -404,6 +409,7 @@ async function scrapeVenueInner(
         dedupeIndex.add({
           name: event.name,
           start_date: event.start_date,
+          end_date: event.end_date,
           start_time: event.start_time,
           source_url: event.source_url,
           venue_id: config.venue_id,
@@ -579,7 +585,7 @@ async function loadExistingEventIndex(): Promise<EventDedupeIndex> {
     while (true) {
       const { data, error } = await getSupabase()
         .from("events")
-        .select("venue_id, name, start_date, start_time, source_url")
+        .select("venue_id, name, start_date, end_date, start_time, source_url")
         .range(from, from + pageSize - 1);
       if (error) {
         console.log(`[Engine] Could not load existing events for dedupe (${error.message})`);
@@ -609,6 +615,7 @@ function prepareEventsForSave(
       {
         name: event.name,
         start_date: event.start_date,
+        end_date: event.end_date,
         start_time: event.start_time,
         source_url: event.source_url,
         venue_id: venueId,
@@ -633,11 +640,17 @@ async function saveEvents(
 ): Promise<number> {
   let saved = 0;
 
-  for (const event of events) {
+  for (const rawEvent of events) {
+    const event = prepareEventForSave(rawEvent);
+    if (isJunkSaveTitle(event.name)) {
+      console.log(`  [JUNK] Skipped "${event.name}" (${event.start_date})`);
+      continue;
+    }
     const duplicate = dedupeIndex.findDuplicate(
       {
         name: event.name,
         start_date: event.start_date,
+        end_date: event.end_date,
         start_time: event.start_time,
         source_url: event.source_url,
         venue_id: venueId,
@@ -652,7 +665,10 @@ async function saveEvents(
     const estimatedAttendance = estimateAttendance(event);
 
     // Check if event should be auto-flagged as not for kids
-    const notForKidsCheck = isNotForKids(event);
+    const notForKidsReasonText = notForKidsReason(event.name, event.description);
+    const notForKidsCheck = notForKidsReasonText
+      ? { flagged: true as const, reason: notForKidsReasonText }
+      : { flagged: false as const };
 
     // Default pricing fallback
     if (!event.cost && !event.is_free && event.cost_min === null && event.cost_max === null && !event.pricing_notes) {
@@ -694,7 +710,7 @@ async function saveEvents(
       
       // Preserve manual edits: if admin set it to 'not_for_kids', don't overwrite
       // Also auto-flag if keyword blocklist matches
-      let preservedEventType = current?.event_type === "not_for_kids" 
+      const preservedEventType = current?.event_type === "not_for_kids" 
         ? "not_for_kids" 
         : notForKidsCheck.flagged ? "not_for_kids" : event.event_type;
       const notForKidsReason = current?.event_type === "not_for_kids"
@@ -824,70 +840,3 @@ function estimateAttendance(event: ScrapedEvent): number {
   return score;
 }
 
-// -----------------------------------------------
-// Not-For-Kids Keyword Blocklist
-// -----------------------------------------------
-
-const ADULT_KEYWORDS: [string, string][] = [
-  // Alcohol
-  ["bar crawl", "bar crawl"], ["pub crawl", "pub crawl"],
-  ["brewery tour", "brewery"], ["beer tasting", "beer tasting"],
-  ["wine tasting", "wine tasting"], ["wine dinner", "wine dinner"],
-  ["cocktail", "cocktail event"], ["bourbon", "bourbon/whiskey event"],
-  ["whiskey", "bourbon/whiskey event"], ["happy hour", "happy hour"],
-  // 21+
-  ["21+", "21+ event"], ["21 and over", "21+ event"],
-  ["adults only", "adults only"], ["adult night", "adult night"],
-  ["adult league", "adult league"],
-  // Adult programs
-  ["garden club", "garden club (adult)"], ["book club", "book club (adult)"],
-  ["quilting", "quilting group"], ["knitting group", "knitting group"],
-  ["aarp", "AARP/senior program"], ["for adults/seniors", "adult/senior program"],
-  ["for seniors", "senior program"], ["retirement", "retirement event"],
-  ["medicare", "medicare event"], ["estate planning", "estate planning"],
-  ["ask the social worker", "adult social services"],
-  // Entertainment
-  ["comedy night", "adult comedy"], ["stand-up comedy", "adult comedy"],
-  ["trivia night", "trivia night"], ["karaoke night", "karaoke"],
-  ["drag show", "drag show"], ["open mic night", "open mic"],
-  // Business
-  ["networking event", "networking"], ["business mixer", "business event"],
-  ["chamber of commerce", "chamber of commerce"],
-  ["career fair", "career fair"], ["job fair", "job fair"],
-  // Dining
-  ["brunch", "adult dining"], ["dinner series", "adult dining"],
-  // Fitness (adult)
-  ["run club", "adult run club"], ["boot camp", "boot camp"],
-  // Blood/medical
-  ["blood drive", "blood drive"],
-  // Financial
-  ["tax prep", "tax preparation"], ["financial planning", "financial event"],
-];
-
-const KID_OVERRIDES = [
-  "family", "kids", "children", "toddler", "youth",
-  "all ages", "baby", "infant", "kid-friendly",
-  "storytime", "story time", "puppet",
-];
-
-/**
- * Check if an event should be auto-flagged as not for kids.
- * Returns { flagged: true, reason } or { flagged: false }.
- */
-function isNotForKids(event: ScrapedEvent): { flagged: boolean; reason?: string } {
-  const text = `${event.name} ${event.description || ""}`.toLowerCase();
-
-  // Check kid-friendly overrides first
-  if (KID_OVERRIDES.some(k => text.includes(k))) {
-    return { flagged: false };
-  }
-
-  for (const [keyword, reason] of ADULT_KEYWORDS) {
-    if (text.includes(keyword)) {
-      console.log(`  [FILTER] Auto-flagged "${event.name}" as not for kids (${reason})`);
-      return { flagged: true, reason };
-    }
-  }
-
-  return { flagged: false };
-}

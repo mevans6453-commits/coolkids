@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import Link from "next/link";
 import AuthProvider from "@/components/auth-provider";
 import AuthButton from "@/components/auth-button";
 import DesktopNav from "@/components/desktop-nav";
@@ -13,7 +14,7 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://coolkids-three.vercel.app"),
+  metadataBase: new URL("https://cool-kids.io"),
   title: "CoolKids - Family Events in Cherokee County & North Georgia",
   description:
     "Find the best family-friendly events near Canton, GA. Farms, museums, parks, festivals, and more — personalized for your kids.",
@@ -55,9 +56,9 @@ export default function RootLayout({
         {/* Navigation header */}
         <header className="sticky top-0 z-50 border-b border-[var(--border)] bg-white/95 backdrop-blur">
           <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4">
-            <a href="/" className="text-2xl font-bold text-[var(--primary)]">
+            <Link href="/" className="text-2xl font-bold text-[var(--primary)]">
               CoolKids
-            </a>
+            </Link>
             {/* Desktop nav — single row with logo */}
             <div className="hidden sm:flex items-center gap-4">
               <DesktopNav />
@@ -87,19 +88,19 @@ export default function RootLayout({
                 </h3>
                 <ul className="mt-3 space-y-2 text-sm text-gray-600">
                   <li>
-                    <a href="/this-weekend" className="hover:text-[var(--primary)]">
+                    <Link href="/this-weekend" className="hover:text-[var(--primary)]">
                       This Weekend
-                    </a>
+                    </Link>
                   </li>
                   <li>
-                    <a href="/events" className="hover:text-[var(--primary)]">
+                    <Link href="/events" className="hover:text-[var(--primary)]">
                       Events
-                    </a>
+                    </Link>
                   </li>
                   <li>
-                    <a href="/venues" className="hover:text-[var(--primary)]">
+                    <Link href="/venues" className="hover:text-[var(--primary)]">
                       Venues
-                    </a>
+                    </Link>
                   </li>
                 </ul>
               </div>
@@ -110,17 +111,17 @@ export default function RootLayout({
                 </h3>
                 <ul className="mt-3 space-y-2 text-sm text-gray-600">
                   <li>
-                    <a href="/suggest" className="hover:text-[var(--primary)]">
+                    <Link href="/suggest" className="hover:text-[var(--primary)]">
                       Suggest a Venue
-                    </a>
+                    </Link>
                   </li>
                   <li>
-                    <a
+                    <Link
                       href="/subscribe"
                       className="hover:text-[var(--primary)]"
                     >
                       Newsletter
-                    </a>
+                    </Link>
                   </li>
                 </ul>
               </div>

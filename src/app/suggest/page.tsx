@@ -11,7 +11,7 @@ export default function SuggestPage() {
       <div className="text-center">
         <h1 className="text-3xl font-bold text-gray-900">Help Us Grow!</h1>
         <p className="mt-3 text-gray-600">
-          Know something great for local families? Submit it below and we'll review it within 48 hours.
+          Know something great for local families? Submit it below and we&apos;ll review it within 48 hours.
         </p>
       </div>
 

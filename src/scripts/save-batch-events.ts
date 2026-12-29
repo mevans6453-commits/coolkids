@@ -25,7 +25,7 @@ const FARMERS = "31e61033-d40b-492a-ab3b-892b5e5affbe";
 const ZOO = "cdb17d15-ce63-450a-b6ba-1f27ea2e33ed";
 const AMICALOLA = "7c30b2ef-1e6d-48ae-8052-650f47df703c";
 
-const events: any[] = [
+const events: Array<Record<string, unknown>> = [
   // === BOOTH WESTERN ART MUSEUM ===
   {
     venue_id: BOOTH, name: "Featured Artist Reception @ Downtown Gallery",

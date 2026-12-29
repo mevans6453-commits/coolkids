@@ -3,6 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import type { Event } from "@/lib/types";
 import MyEventsClient from "@/components/my-events-client";
 
+export const metadata = {
+  title: "My Events - CoolKids",
+  description: "Events you've starred or marked as attending.",
+};
+
 export default async function MyEventsPage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
