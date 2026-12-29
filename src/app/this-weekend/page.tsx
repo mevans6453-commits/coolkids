@@ -1,43 +1,24 @@
 import { supabase } from "@/lib/supabase";
 import type { Event, DadJoke as DadJokeType } from "@/lib/types";
 import ThisWeekendClient from "@/components/this-weekend-client";
+import { eventOverlapsRange, getWeekendRange } from "@/lib/weekend";
+import { displayStartTime } from "@/lib/event-quality";
 
 export const revalidate = 300;
 
+export const metadata = {
+  title: "This Weekend - CoolKids",
+  description: "Family events happening this weekend in Cherokee County and North Georgia.",
+};
+
 export default async function ThisWeekendPage() {
   const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const weekend = getWeekendRange(now);
+  const { saturdayStr, sundayStr, comingUpEndStr, todayStr, isWeekend } = weekend;
 
-  // Calculate this Saturday + Sunday
-  // On Saturday: we're on Saturday, Sunday is tomorrow
-  // On Sunday: Saturday was yesterday, we're on Sunday — weekend isn't over until Monday
-  // Mon–Fri: look ahead to the coming Saturday
-  const dayOfWeek = today.getDay(); // 0=Sun, 6=Sat
-  const saturday = new Date(today);
-  const sunday = new Date(today);
-
-  if (dayOfWeek === 6) {
-    // It's Saturday — today + tomorrow
-    sunday.setDate(today.getDate() + 1);
-  } else if (dayOfWeek === 0) {
-    // It's Sunday — yesterday + today (the weekend isn't over!)
-    saturday.setDate(today.getDate() - 1);
-  } else {
-    // Mon–Fri — look ahead to coming Saturday
-    const daysUntilSaturday = 6 - dayOfWeek;
-    saturday.setDate(today.getDate() + daysUntilSaturday);
-    sunday.setDate(saturday.getDate() + 1);
-  }
-
-  // Format dates for Supabase queries (YYYY-MM-DD)
-  const satStr = saturday.toISOString().split("T")[0];
-  const sunStr = sunday.toISOString().split("T")[0];
-
-  // End of month for "Coming Up" section
-  const endOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-  const endOfMonthStr = endOfMonth.toISOString().split("T")[0];
-
-  // Fetch events that overlap this weekend (start_date <= sunday AND (end_date >= saturday OR (end_date is null AND start_date >= saturday)))
+  // Overlap filter: event ends on/after Saturday AND starts on/before the
+  // coming-up window end. This keeps ongoing and multi-day events, and
+  // stays well under Supabase's 1000-row cap.
   const { data: allEvents } = await supabase
     .from("events")
     .select("*, venue:venues!inner(*)")
@@ -45,10 +26,10 @@ export default async function ThisWeekendPage() {
     .eq("venue.is_active", true)
     .neq("event_type", "hours")
     .not("event_type", "eq", "not_for_kids")
-    .lte("start_date", endOfMonthStr)
+    .lte("start_date", comingUpEndStr)
+    .or(`end_date.gte.${saturdayStr},and(end_date.is.null,start_date.gte.${saturdayStr})`)
     .order("start_date", { ascending: true });
 
-  // Dad joke
   const { data: jokes } = await supabase.from("dad_jokes").select("*");
   const dayOfYear = Math.floor(
     (now.getTime() - new Date(now.getFullYear(), 0, 1).getTime()) / 86400000
@@ -58,28 +39,21 @@ export default async function ThisWeekendPage() {
       ? (jokes[dayOfYear % jokes.length] as DadJokeType)
       : null;
 
-  // Split events: weekend vs coming-up (rest of month after this weekend)
   const weekendEvents: Event[] = [];
   const comingUpEvents: Event[] = [];
 
-  const satDate = saturday.getTime();
-  const sunDate = sunday.getTime();
-  const mondayAfterWeekend = new Date(sunday);
-  mondayAfterWeekend.setDate(sunday.getDate() + 1);
-
-  (allEvents as Event[] || []).forEach((e) => {
-    const start = new Date(e.start_date + "T00:00:00").getTime();
-    const end = e.end_date ? new Date(e.end_date + "T00:00:00").getTime() : start;
-
-    // Event overlaps this weekend if it starts before/on Sunday AND ends on/after Saturday
-    if (start <= sunDate && end >= satDate) {
+  (allEvents as Event[] || []).forEach((raw) => {
+    const e = {
+      ...raw,
+      start_time: displayStartTime(raw.start_time, raw.name, raw.description),
+    };
+    if (eventOverlapsRange(e.start_date, e.end_date, saturdayStr, sundayStr)) {
       weekendEvents.push(e);
-    } else if (start > sunDate && start <= endOfMonth.getTime()) {
+    } else if (e.start_date > sundayStr && e.start_date <= comingUpEndStr) {
       comingUpEvents.push(e);
     }
   });
 
-  // Interaction counts for events
   const allEventIds = [...weekendEvents, ...comingUpEvents].map((e) => e.id);
   const { data: interactions } = allEventIds.length > 0
     ? await supabase
@@ -98,16 +72,13 @@ export default async function ThisWeekendPage() {
     else if (i.interaction_type === "attending") interactionCounts[i.event_id].attending++;
   });
 
-  const todayStr = today.toISOString().split("T")[0];
-  const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
-
   return (
     <ThisWeekendClient
       weekendEvents={weekendEvents}
       comingUpEvents={comingUpEvents}
       interactionCounts={interactionCounts}
-      saturdayStr={satStr}
-      sundayStr={sunStr}
+      saturdayStr={saturdayStr}
+      sundayStr={sundayStr}
       todayStr={todayStr}
       isWeekend={isWeekend}
       todaysJoke={todaysJoke}

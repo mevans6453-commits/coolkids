@@ -2,6 +2,13 @@ import { supabase } from "@/lib/supabase";
 import type { Venue } from "@/lib/types";
 import { MapPin } from "lucide-react";
 import VenuesClient from "@/components/venues-client";
+import { displayStartTime } from "@/lib/event-quality";
+import { todayInNewYork } from "@/scrapers/timezone";
+
+export const metadata = {
+  title: "Venues - CoolKids",
+  description: "Family-friendly venues tracked across Cherokee County and North Georgia.",
+};
 
 // Venues page — shows all tracked venues in a card layout
 export const revalidate = 300; // Refresh data every 5 minutes
@@ -15,13 +22,13 @@ export default async function VenuesPage() {
     .order("name", { ascending: true });
 
   // Fetch upcoming events with full details for venue expansion
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayInNewYork();
   const { data: events } = await supabase
     .from("events")
-    .select("id, name, venue_id, start_date, end_date, time_text, cost, event_type, description")
+    .select("id, name, venue_id, start_date, end_date, start_time, cost, event_type, description")
     .eq("status", "published")
     .not("event_type", "eq", "not_for_kids")
-    .gte("start_date", today)
+    .or(`end_date.gte.${today},and(end_date.is.null,start_date.gte.${today})`)
     .order("start_date", { ascending: true });
 
   // Group events by venue
@@ -30,7 +37,10 @@ export default async function VenuesPage() {
   events?.forEach((e) => {
     if (e.venue_id) {
       if (!eventsByVenue[e.venue_id]) eventsByVenue[e.venue_id] = [];
-      eventsByVenue[e.venue_id]!.push(e);
+      eventsByVenue[e.venue_id]!.push({
+        ...e,
+        start_time: displayStartTime(e.start_time, e.name, e.description),
+      });
       venueEventCounts[e.venue_id] = (venueEventCounts[e.venue_id] || 0) + 1;
     }
   });
@@ -67,7 +77,7 @@ export default async function VenuesPage() {
         <VenuesClient
           venues={venues as Venue[]}
           eventCounts={venueEventCounts}
-          eventsByVenue={eventsByVenue as Record<string, Array<{ id: string; name: string; venue_id: string; start_date: string; end_date: string | null; time_text: string | null; cost: string | null; event_type: string | null; description: string | null }>>}
+          eventsByVenue={eventsByVenue as Record<string, Array<{ id: string; name: string; venue_id: string; start_date: string; end_date: string | null; start_time: string | null; cost: string | null; event_type: string | null; description: string | null }>>}
         />
       )}
     </div>

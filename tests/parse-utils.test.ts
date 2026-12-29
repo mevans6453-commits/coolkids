@@ -34,9 +34,10 @@ describe("isNonEventHeading", () => {
     expect(isNonEventHeading("12345")).toBe(true);
   });
 
-  it("does NOT flag date-like headings (those are events)", () => {
-    expect(isNonEventHeading("April 1st")).toBe(false);
-    expect(isNonEventHeading("March 20th")).toBe(false);
+  it("flags date-only headings that are not real event names", () => {
+    expect(isNonEventHeading("April 1st")).toBe(true);
+    expect(isNonEventHeading("March 20th")).toBe(true);
+    expect(isJunkEventTitle("January 2, 2027 @ 10:00 am - 2:00 pm")).toBe(true);
   });
 
   it("does NOT flag real event names", () => {

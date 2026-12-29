@@ -1,5 +1,10 @@
 import { ClipboardList } from "lucide-react";
 
+export const metadata = {
+  title: "Review Queue - CoolKids",
+  description: "Review scraped events before they go live.",
+};
+
 export default function ReviewQueuePage() {
   return (
     <div className="mx-auto max-w-4xl px-4 py-10">

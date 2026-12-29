@@ -3,13 +3,20 @@ import { supabase } from "@/lib/supabase";
 import type { Event } from "@/lib/types";
 import { Calendar } from "lucide-react";
 import EventsClient from "@/components/events-client";
+import { displayStartTime } from "@/lib/event-quality";
+import { todayInNewYork } from "@/scrapers/timezone";
+
+export const metadata = {
+  title: "Events - CoolKids",
+  description: "Upcoming family-friendly events in Cherokee County and North Georgia.",
+};
 
 // Events page — shows upcoming family events from the database
 export const revalidate = 300; // Refresh data every 5 minutes
 
 export default async function EventsPage() {
   // Fetch all upcoming events with venue info
-  const today = new Date().toISOString().split("T")[0];
+  const today = todayInNewYork();
   const { data: events, error } = await supabase
     .from("events")
     .select("*, venue:venues!inner(*)")
@@ -20,7 +27,11 @@ export default async function EventsPage() {
     .order("start_date", { ascending: true });
 
   // Fetch interaction counts (stars + attending only)
-  const eventIds = events?.map((e: Event) => e.id) ?? [];
+  const displayEvents = (events as Event[] | null)?.map((e) => ({
+    ...e,
+    start_time: displayStartTime(e.start_time, e.name, e.description),
+  })) ?? [];
+  const eventIds = displayEvents.map((e) => e.id);
   const { data: interactions } = eventIds.length > 0
     ? await supabase
         .from("user_event_interactions")
@@ -53,7 +64,7 @@ export default async function EventsPage() {
         </div>
       )}
 
-      {!error && (!events || events.length === 0) && (
+      {!error && displayEvents.length === 0 && (
         <div className="mt-10 rounded-lg border-2 border-dashed border-gray-300 p-12 text-center">
           <Calendar className="mx-auto h-12 w-12 text-gray-400" />
           <h3 className="mt-4 text-lg font-medium text-gray-900">No events yet</h3>
@@ -64,9 +75,9 @@ export default async function EventsPage() {
         </div>
       )}
 
-      {events && events.length > 0 && (
+      {displayEvents.length > 0 && (
         <Suspense fallback={<div className="mt-6 text-gray-500">Loading events...</div>}>
-          <EventsClient events={events} interactionCounts={counts} />
+          <EventsClient events={displayEvents} interactionCounts={counts} />
         </Suspense>
       )}
     </div>

@@ -17,7 +17,7 @@ type VenueEvent = {
   venue_id: string;
   start_date: string;
   end_date: string | null;
-  time_text: string | null;
+  start_time: string | null;
   cost: string | null;
   event_type: string | null;
   description: string | null;
@@ -357,10 +357,10 @@ export default function VenuesClient({ venues, eventCounts, eventsByVenue }: Pro
                                 {formatDate(event.start_date)}
                                 {event.end_date && event.end_date !== event.start_date && ` – ${formatDate(event.end_date)}`}
                               </span>
-                              {event.time_text && (
+                              {event.start_time && (
                                 <span className="flex items-center gap-1">
                                   <Clock className="h-3 w-3" />
-                                  {event.time_text}
+                                  {event.start_time}
                                 </span>
                               )}
                               {event.cost && (

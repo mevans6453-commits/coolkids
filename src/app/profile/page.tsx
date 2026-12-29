@@ -3,6 +3,11 @@ import { createClient } from "@/lib/supabase/server";
 import ProfileForm from "@/components/profile-form";
 import type { Profile } from "@/lib/types";
 
+export const metadata = {
+  title: "Profile - CoolKids",
+  description: "Your CoolKids family profile, ZIP code, kids' ages, and interests.",
+};
+
 export default async function ProfilePage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

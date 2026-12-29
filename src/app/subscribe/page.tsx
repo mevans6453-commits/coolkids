@@ -2,6 +2,11 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import LoginForm from "@/components/login-form";
 
+export const metadata = {
+  title: "Sign In - CoolKids",
+  description: "Sign in to CoolKids with a magic link to save events and personalize your list.",
+};
+
 export default async function SubscribePage() {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();

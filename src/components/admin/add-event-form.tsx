@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { CATEGORIES } from "@/lib/types";
 import { CheckCircle, Plus } from "lucide-react";
+import { isJunkSaveTitle, prepareEventForSave } from "@/lib/event-quality";
 
 type VenueOption = { id: string; name: string; city: string | null };
 
@@ -112,19 +113,31 @@ export default function AddEventForm({ venues }: Props) {
     const pricingNotes =
       !cost.trim() && !isFree ? "Check venue website for pricing" : null;
 
-    const { error: insertErr } = await supabase.from("events").insert({
-      venue_id: targetVenueId,
+    const prepared = prepareEventForSave({
       name: eventName.trim(),
-      start_date: startDate,
-      end_date: endDate || null,
+      description: description.trim() || null,
       start_time: startTime.trim() || null,
       end_time: endTime.trim() || null,
+    });
+    if (isJunkSaveTitle(prepared.name)) {
+      setError("That title looks like a date, image caption, or other non-event text. Please enter the real event name.");
+      setSubmitting(false);
+      return;
+    }
+
+    const { error: insertErr } = await supabase.from("events").insert({
+      venue_id: targetVenueId,
+      name: prepared.name,
+      start_date: startDate,
+      end_date: endDate || null,
+      start_time: prepared.start_time,
+      end_time: prepared.end_time,
       cost: isFree ? "Free" : cost.trim() || null,
       cost_min: null,
       cost_max: null,
       is_free: isFree,
       pricing_notes: pricingNotes,
-      description: description.trim() || null,
+      description: prepared.description,
       source_url: sourceUrl.trim() || null,
       categories: selectedCategories,
       event_type: "event",

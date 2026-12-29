@@ -5,6 +5,7 @@
 
 import type { ScrapedEvent } from "./base-scraper";
 import { currentYearInNewYork, formatYmd, todayInNewYork } from "./timezone";
+import { isJunkSaveTitle, normalizeImpliedMidnight, sanitizeEventText } from "@/lib/event-quality";
 
 // -----------------------------------------------
 // Event heading filter
@@ -29,7 +30,7 @@ export const JUNK_EVENT_TITLES = new Set([
 ]);
 
 export function isJunkEventTitle(name: string): boolean {
-  return JUNK_EVENT_TITLES.has(name.trim().toLowerCase());
+  return JUNK_EVENT_TITLES.has(name.trim().toLowerCase()) || isJunkSaveTitle(name);
 }
 
 /** Check if a heading is NOT an event (e.g., "Become a Member", "Get Tickets") */
@@ -674,8 +675,9 @@ export function validateScrapedEvents(
     }
 
     // 1b. Exact junk navigation titles ("Details", "Venue", "Location Map")
+    //     plus date/time-only titles, image alt text, annual reports, and short phrases
     if (isJunkEventTitle(name)) {
-      rejected.push({ event: e, reason: `Junk navigation title: "${name}"` });
+      rejected.push({ event: e, reason: `Junk title: "${name}"` });
       continue;
     }
 
@@ -782,14 +784,14 @@ export function validateScrapedEvents(
       continue;
     }
 
-    // 11. Decode HTML entities in name and description
-    e.name = decodeHtmlEntities(name);
-    e.description = e.description ? decodeHtmlEntities(e.description) : null;
+    // 11. Decode HTML entities and strip tags/markup in name and description
+    e.name = sanitizeEventText(name) || decodeHtmlEntities(name);
+    e.description = sanitizeEventText(e.description);
 
     // 12. Clean up marketing sentence prefixes from event names
     // Only trim if what remains is still a meaningful name (10+ chars)
     const originalName = e.name;
-    let trimmedName = e.name
+    const trimmedName = e.name
       .replace(/^(join\s+us\s+(for|at)\s+)/i, "")
       .replace(/^(come\s+(out\s+)?(to|for|join)\s+(us\s+(for|at)\s+)?)/i, "")
       .replace(/^(experience\s+the\s+\w+\s+of\s+the\s+\w+\s+at\s+)/i, "")
@@ -830,6 +832,12 @@ export function validateScrapedEvents(
       } else {
         e.end_time = null;
       }
+    }
+
+    // 14. Midnight with no published clock time is an all-day placeholder
+    e.start_time = normalizeImpliedMidnight(e.start_time, e.name, e.description);
+    if (!e.start_time && e.end_time && /11:59\s*pm/i.test(e.end_time)) {
+      e.end_time = null;
     }
 
     passedIndividual.push(e);
@@ -924,6 +932,7 @@ function decodeHtmlEntities(str: string): string {
     .replace(/&#039;/g, "'").replace(/&apos;/g, "'")
     .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
+    .replace(/&nbsp;/gi, " ")
     .replace(/<[^>]+>/g, "")
     .replace(/\s+/g, " ")
     .trim();

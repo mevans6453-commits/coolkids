@@ -92,6 +92,61 @@ describe("cross-venue event dedupe", () => {
     expect(decision.duplicate).toBe(false);
   });
 
+  it("skips near-duplicate titles when dates overlap", () => {
+    const index = new EventDedupeIndex();
+    index.add({
+      name: "Festival of Trees",
+      start_date: "2026-12-01",
+      end_date: "2026-12-31",
+      venue_id: "garden",
+    });
+
+    const trees = index.findDuplicate(
+      {
+        name: "Festival of 100 Trees",
+        start_date: "2026-12-10",
+        end_date: "2026-12-12",
+        venue_id: "museum",
+      },
+      "museum"
+    );
+    expect(trees.duplicate).toBe(true);
+
+    index.add({
+      name: "Teen Puppet Guild",
+      start_date: "2027-01-09",
+      venue_id: "puppetry",
+    });
+    const session = index.findDuplicate(
+      {
+        name: "Teen Puppet Guild: Session 1",
+        start_date: "2027-01-09",
+        venue_id: "library",
+      },
+      "library"
+    );
+    expect(session.duplicate).toBe(true);
+  });
+
+  it("does not skip similar titles when the dates do not overlap", () => {
+    const index = new EventDedupeIndex();
+    index.add({
+      name: "Festival of Trees",
+      start_date: "2026-12-01",
+      end_date: "2026-12-05",
+      venue_id: "garden",
+    });
+    const decision = index.findDuplicate(
+      {
+        name: "Festival of 100 Trees",
+        start_date: "2026-12-20",
+        venue_id: "museum",
+      },
+      "museum"
+    );
+    expect(decision.duplicate).toBe(false);
+  });
+
   it("formats dry-run sample events with title and start date/time", () => {
     expect(formatSampleEvent({ name: "Night Hike", start_date: "2026-06-12", start_time: "19:30" })).toBe(
       "Night Hike (2026-06-12 19:30)"

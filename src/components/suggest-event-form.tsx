@@ -73,7 +73,7 @@ export default function SuggestEventForm() {
           Thanks for sharing!
         </h3>
         <p className="mt-2 text-gray-600">
-          We'll review your event and make it available to local families once approved.
+          We&apos;ll review your event and make it available to local families once approved.
         </p>
         <button
           onClick={() => {

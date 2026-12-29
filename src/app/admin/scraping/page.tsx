@@ -3,6 +3,11 @@ import ScrapeDashboard from "@/components/admin/scrape-dashboard";
 
 export const revalidate = 0; // Always fresh data for admin
 
+export const metadata = {
+  title: "Admin Dashboard - CoolKids",
+  description: "Venue management, suggestions, and scraping.",
+};
+
 export default async function AdminScrapingPage() {
   const supabase = await createClient();
 
