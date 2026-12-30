@@ -372,21 +372,10 @@ async function scrapeVenueInner(
       console.log(`[Engine]     ... and ${validation.rejected.length - 5} more`);
     }
 
-    // Delete individual-day entries for consolidated attractions
-    // (prevents both "hours" and per-day "event" entries existing for same name)
+    // Past events are kept. Do not delete individual-day rows when a daily
+    // attraction is consolidated into an hours entry.
     if (!dryRun && validation.consolidated.length > 0) {
-      for (const c of validation.consolidated) {
-        const { error } = await getSupabase()
-          .from("events")
-          .delete()
-          .eq("venue_id", config.venue_id)
-          .eq("name", c.name)
-          .neq("event_type", "hours");
-
-        if (!error) {
-          console.log(`[Engine]   Cleaned up individual entries for consolidated: "${c.name}"`);
-        }
-      }
+      console.log("[Engine]   Skipping deletion of individual entries for consolidated attractions");
     }
 
     eventsFound = validation.valid.length;

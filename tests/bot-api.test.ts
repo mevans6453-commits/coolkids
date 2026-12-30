@@ -16,6 +16,7 @@ import {
   publicSubmissionReceipt,
   submissionInsertRow,
 } from "@/lib/bot-api/submit";
+import { describeSupabaseFailure, formatSupabaseFailure } from "@/lib/bot-api/errors";
 import { hashClientIp, pendingCapReached } from "@/lib/bot-api/rate-limit";
 import { BOT_PENDING_CAP, BOT_PLACEHOLDER_EMAIL } from "@/lib/bot-api/constants";
 import type { Event, Venue } from "@/lib/types";
@@ -265,6 +266,17 @@ describe("bot abuse guards", () => {
   it("caps the pending review queue", () => {
     expect(pendingCapReached(BOT_PENDING_CAP - 1)).toBe(false);
     expect(pendingCapReached(BOT_PENDING_CAP)).toBe(true);
+  });
+
+  it("logs HTTP status and error code when a HEAD rate-limit check fails with an empty message", () => {
+    const failure = describeSupabaseFailure({ message: "", code: "42501" }, 401, "Unauthorized");
+    expect(failure).toMatchObject({
+      status: 401,
+      code: "42501",
+      message: null,
+    });
+    expect(formatSupabaseFailure(failure)).toContain("HTTP 401");
+    expect(formatSupabaseFailure(failure)).toContain("code 42501");
   });
 });
 
