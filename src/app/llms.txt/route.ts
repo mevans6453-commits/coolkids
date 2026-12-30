@@ -16,8 +16,53 @@ Cool Kids lists family-friendly events near Canton, GA, Cherokee County, and Nor
 ## Feeds
 - Calendar (ICS): ${SITE_URL}/calendar.ics
 - Sitemap: ${SITE_URL}/sitemap.xml
+- Agent event search (JSON): ${SITE_URL}/api/v1/events
+- OpenAPI: ${SITE_URL}/openapi.json
 
 Optional calendar filters: ${SITE_URL}/calendar.ics?city=Canton or ${SITE_URL}/calendar.ics?venue=Tellus
+
+## Agent API
+
+### Search events
+GET ${SITE_URL}/api/v1/events
+
+Defaults to upcoming published events. Drafts, cancelled events, and not-for-kids events are never returned.
+Each event includes a canonical \`url\` on cool-kids.io.
+
+Filters:
+- from, to: YYYY-MM-DD date range
+- city: venue city, for example Canton
+- venue: venue name or UUID
+- q or keyword: search name, description, venue, and city
+- free=true: only free events
+- include_hours=false: hide venue hours
+- page, limit: pagination (default 25, max 50)
+
+Example:
+curl "${SITE_URL}/api/v1/events?city=Canton&free=true&limit=10"
+
+### Submit an event
+POST ${SITE_URL}/api/v1/events/submit
+Content-Type: application/json
+
+Submissions always land as pending in the review queue. Nothing submitted here is published automatically.
+A source link is required. Past dates are rejected. Duplicate pending suggestions and existing events are rejected.
+Contact emails are stored for review only and are never returned by this API.
+
+Example:
+curl -X POST "${SITE_URL}/api/v1/events/submit" \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "event_name": "Saturday Storytime",
+    "venue_name": "Sequoyah Regional Library",
+    "event_date": "2027-01-16",
+    "event_time": "10:30 AM",
+    "cost": "Free",
+    "description": "Picture books and songs for preschoolers.",
+    "source_url": "https://example.com/storytime"
+  }'
+
+A successful submission returns HTTP 202 with status "pending".
 `;
 
   return new Response(body, {

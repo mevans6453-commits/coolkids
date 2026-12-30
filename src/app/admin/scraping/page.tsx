@@ -38,10 +38,11 @@ export default async function AdminScrapingPage() {
     .select("*")
     .order("created_at", { ascending: false });
 
-  // Fetch pending event suggestions
+  // Fetch pending event suggestions, including agent submissions
   const { data: eventSuggestions } = await supabase
     .from("event_suggestions")
     .select("*")
+    .eq("status", "pending")
     .order("created_at", { ascending: false });
 
   // Fetch user count via RPC function (bypasses RLS)
