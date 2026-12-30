@@ -6,6 +6,7 @@ import {
   BOT_SUBMIT_HOURLY_LIMIT,
   BOT_SUBMIT_ROUTE,
 } from "./constants";
+import { throwSupabaseFailure } from "./errors";
 
 export function hashClientIp(ip: string): string {
   return createHash("sha256").update(`coolkids-bot-api:${ip}`).digest("hex");
@@ -20,7 +21,7 @@ export async function countRecentHits(
   ipHash: string,
   sinceIso: string
 ): Promise<number> {
-  const { count, error } = await supabase
+  const { count, error, status, statusText } = await supabase
     .from("bot_api_hits")
     .select("id", { count: "exact", head: true })
     .eq("route", BOT_SUBMIT_ROUTE)
@@ -28,7 +29,7 @@ export async function countRecentHits(
     .gte("created_at", sinceIso);
 
   if (error) {
-    throw new Error(error.message);
+    throwSupabaseFailure("Rate-limit count failed", error, status, statusText);
   }
   return count ?? 0;
 }
@@ -37,12 +38,12 @@ export async function recordHit(
   supabase: SupabaseClient,
   ipHash: string
 ): Promise<void> {
-  const { error } = await supabase.from("bot_api_hits").insert({
+  const { error, status, statusText } = await supabase.from("bot_api_hits").insert({
     ip_hash: ipHash,
     route: BOT_SUBMIT_ROUTE,
   });
   if (error) {
-    throw new Error(error.message);
+    throwSupabaseFailure("Rate-limit insert failed", error, status, statusText);
   }
 }
 
@@ -74,13 +75,13 @@ export async function enforceSubmitRateLimit(
 }
 
 export async function countPendingSuggestions(supabase: SupabaseClient): Promise<number> {
-  const { count, error } = await supabase
+  const { count, error, status, statusText } = await supabase
     .from("event_suggestions")
     .select("id", { count: "exact", head: true })
     .eq("status", "pending");
 
   if (error) {
-    throw new Error(error.message);
+    throwSupabaseFailure("Pending suggestion count failed", error, status, statusText);
   }
   return count ?? 0;
 }

@@ -107,7 +107,11 @@ export async function POST(request: NextRequest) {
       "Cache-Control": "no-store",
     });
   } catch (err) {
-    console.error("[bot-submit] Unexpected error:", err);
+    console.error("[bot-submit] Unexpected error:", {
+      message: err instanceof Error ? err.message : String(err),
+      status: typeof err === "object" && err && "status" in err ? (err as { status?: unknown }).status : undefined,
+      code: typeof err === "object" && err && "code" in err ? (err as { code?: unknown }).code : undefined,
+    });
     return errorResponse(503, "Could not save this submission. Please try again later.");
   }
 }
