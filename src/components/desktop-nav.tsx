@@ -21,7 +21,7 @@ export default function DesktopNav() {
         href="/grown-ups"
         className="rounded-full border border-stone-300 bg-stone-50 px-3 py-1 text-stone-700 hover:border-stone-400 hover:text-stone-900"
       >
-        Grown-ups
+        Cool Parents
       </Link>
     </nav>
   );

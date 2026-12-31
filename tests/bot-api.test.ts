@@ -94,6 +94,9 @@ describe("bot feed filters", () => {
     if (!parsed.ok) return;
     expect(parsed.filters.audience).toBe("grown-ups");
     expect(parseBotFeedFilters(new URLSearchParams("audience=all"), "2026-12-30").ok).toBe(false);
+    const coolParents = parseBotFeedFilters(new URLSearchParams("audience=cool-parents"), "2026-12-30");
+    expect(coolParents.ok).toBe(true);
+    if (coolParents.ok) expect(coolParents.filters.audience).toBe("grown-ups");
   });
 
   it("accepts city, venue, keyword, free, and date range filters", () => {
@@ -354,7 +357,8 @@ describe("bot discovery", () => {
     expect(llms).toContain("/api/v1/events");
     expect(llms).toContain("/api/v1/events/submit");
     expect(llms).toContain("/grown-ups");
-    expect(llms).toContain("audience=grown-ups");
+    expect(llms).toContain("Cool Parents");
+    expect(llms).toContain("audience=cool-parents");
     expect(llms).toContain("curl");
 
     const openapi = await getOpenApi().json();

@@ -50,7 +50,7 @@ export default async function EventsPage({
     .order("start_date", { ascending: true });
 
   // Fetch interaction counts (stars + attending only)
-  const displayEvents = (events as Event[] | null)?.map((e) => ({
+  const displayEvents = (events as Event[] | null)?.filter((e) => isPublicEvent(e)).map((e) => ({
     ...e,
     start_time: displayStartTime(e.start_time, e.name, e.description),
   })) ?? [];

@@ -3,6 +3,8 @@ import type { Venue } from "@/lib/types";
 import { MapPin } from "lucide-react";
 import VenuesClient from "@/components/venues-client";
 import { displayStartTime } from "@/lib/event-quality";
+import { isPublicEvent } from "@/lib/event-visibility";
+import type { Event } from "@/lib/types";
 import { todayInNewYork } from "@/scrapers/timezone";
 
 export const metadata = {
@@ -25,7 +27,7 @@ export default async function VenuesPage() {
   const today = todayInNewYork();
   const { data: events } = await supabase
     .from("events")
-    .select("id, name, venue_id, start_date, end_date, start_time, cost, event_type, description")
+    .select("id, name, venue_id, start_date, end_date, start_time, cost, event_type, description, status, not_for_kids_reason, age_range_min, age_range_max")
     .eq("status", "published")
     .not("event_type", "eq", "not_for_kids")
     .or(`end_date.gte.${today},and(end_date.is.null,start_date.gte.${today})`)
@@ -35,6 +37,7 @@ export default async function VenuesPage() {
   const eventsByVenue: Record<string, typeof events> = {};
   const venueEventCounts: Record<string, number> = {};
   events?.forEach((e) => {
+    if (!isPublicEvent(e as Event)) return;
     if (e.venue_id) {
       if (!eventsByVenue[e.venue_id]) eventsByVenue[e.venue_id] = [];
       eventsByVenue[e.venue_id]!.push({

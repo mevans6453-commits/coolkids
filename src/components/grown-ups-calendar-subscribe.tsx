@@ -31,7 +31,7 @@ export default function GrownUpsCalendarSubscribe({ compact = false }: Props) {
           className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-stone-800 px-4 py-2 text-sm font-semibold text-white hover:bg-stone-900"
         >
           <CalendarPlus className="h-4 w-4" />
-          Subscribe to Grown-ups calendar
+          Subscribe to Cool Parents calendar
         </a>
         <button
           type="button"

@@ -55,7 +55,7 @@ export default function MobileNav() {
               onClick={() => setOpen(false)}
               className="mx-4 mt-1 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-base font-medium text-stone-700 hover:bg-stone-100"
             >
-              Grown-ups
+              Cool Parents
             </Link>
             {user && (
               <a

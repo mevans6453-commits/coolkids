@@ -3,6 +3,7 @@
  */
 
 import { decodeHtmlEntities } from "@/lib/html-utils";
+import { seniorOrCivicReason } from "@/lib/audience";
 
 const MONTHS =
   "january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec";
@@ -147,8 +148,16 @@ function hasKidMarker(text: string): boolean {
 
 export function notForKidsReason(
   name: string | null | undefined,
-  description?: string | null
+  description?: string | null,
+  ageRangeMin?: number | null
 ): string | null {
+  const seniorReason = seniorOrCivicReason({
+    name,
+    description,
+    age_range_min: ageRangeMin ?? null,
+  });
+  if (seniorReason) return seniorReason;
+
   const text = `${name || ""} ${description || ""}`.toLowerCase();
   if (!text.trim()) return null;
 

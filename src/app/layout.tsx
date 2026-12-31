@@ -106,7 +106,7 @@ export default function RootLayout({
                   </li>
                   <li>
                     <Link href="/grown-ups" className="hover:text-stone-800">
-                      Grown-ups
+                      Cool Parents
                     </Link>
                   </li>
                 </ul>
@@ -137,7 +137,7 @@ export default function RootLayout({
                   </li>
                   <li>
                     <a href="/grown-ups/calendar.ics" className="hover:text-stone-800">
-                      Grown-ups calendar
+                      Cool Parents calendar
                     </a>
                   </li>
                 </ul>

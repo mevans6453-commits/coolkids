@@ -13,20 +13,20 @@ export async function GET(request: NextRequest) {
   const endDate = addDaysYmd(today, 90);
 
   const events = await fetchGrownUpCalendarEvents({ startDate, endDate, city, venue });
-  const nameParts = ["Cool Kids grown-up events"];
+  const nameParts = ["Cool Kids Cool Parents events"];
   if (city) nameParts.push(city);
   if (venue) nameParts.push(venue);
 
   const body = buildIcsCalendar({
     name: nameParts.join(" — "),
-    prodId: "-//Cool Kids//Grown-up Events//EN",
+    prodId: "-//Cool Kids//Cool Parents Events//EN",
     events,
   });
 
   return new Response(body, {
     headers: {
       "Content-Type": "text/calendar; charset=utf-8",
-      "Content-Disposition": 'inline; filename="cool-kids-grown-ups.ics"',
+      "Content-Disposition": 'inline; filename="cool-kids-cool-parents.ics"',
       "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
     },
   });

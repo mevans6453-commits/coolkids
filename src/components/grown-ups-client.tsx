@@ -11,7 +11,7 @@ import GrownUpsFilters, {
   type GrownUpTimeFilter,
 } from "@/components/grown-ups-filters";
 import { mergeConsecutiveEvents } from "@/lib/event-utils";
-import { isLiveMusicEvent, uniqueSorted } from "@/lib/grown-ups";
+import { collapseNearDuplicateEvents, isLiveMusicEvent, uniqueSorted } from "@/lib/grown-ups";
 
 type Props = {
   events: Event[];
@@ -99,7 +99,7 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
       return a.start_date.localeCompare(b.start_date);
     });
 
-    return mergeConsecutiveEvents(result);
+    return collapseNearDuplicateEvents(mergeConsecutiveEvents(result));
   }, [events, searchQuery, timeFilter, costFilter, city, county, liveMusicOnly, sortBy]);
 
   const grouped = useMemo(() => {
@@ -145,7 +145,7 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
         <input
           type="text"
-          placeholder="Search grown-up events, venues, cities..."
+          placeholder="Search Cool Parents events, venues, cities..."
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
           className="w-full rounded-lg border border-gray-200 bg-white py-2.5 pl-10 pr-10 text-sm text-gray-900 placeholder-gray-400 focus:border-stone-500 focus:outline-none focus:ring-2 focus:ring-stone-200"
@@ -162,7 +162,7 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
 
       {filtered.length === 0 ? (
         <div className="mt-10 rounded-lg border-2 border-dashed border-gray-300 p-12 text-center">
-          <p className="text-gray-500">No grown-up events match your filters.</p>
+          <p className="text-gray-500">No Cool Parents events match your filters.</p>
           <button onClick={clearFilters} className="mt-2 text-sm text-stone-800 hover:underline">
             Clear filters
           </button>

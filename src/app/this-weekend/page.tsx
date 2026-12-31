@@ -5,6 +5,7 @@ import NewsletterSignup from "@/components/newsletter-signup";
 import CalendarSubscribe from "@/components/calendar-subscribe";
 import { eventOverlapsRange, getWeekendRange } from "@/lib/weekend";
 import { displayStartTime } from "@/lib/event-quality";
+import { isPublicEvent } from "@/lib/event-visibility";
 
 export const revalidate = 300;
 
@@ -45,6 +46,7 @@ export default async function ThisWeekendPage() {
   const comingUpEvents: Event[] = [];
 
   (allEvents as Event[] || []).forEach((raw) => {
+    if (!isPublicEvent(raw)) return;
     const e = {
       ...raw,
       start_time: displayStartTime(raw.start_time, raw.name, raw.description),

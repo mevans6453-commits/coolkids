@@ -51,7 +51,7 @@ export async function fetchGrownUpEventBySlug(slug: string): Promise<Event | nul
 }
 
 export async function fetchAllPublicEvents(
-  select = "id, name, updated_at, start_date, status, event_type"
+  select = "id, name, description, updated_at, start_date, status, event_type, not_for_kids_reason, age_range_min, age_range_max"
 ): Promise<Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type">>> {
   const rows: Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type">> = [];
   let from = 0;
@@ -69,8 +69,8 @@ export async function fetchAllPublicEvents(
       console.error("[events-query] Failed to page public events:", error.message);
       break;
     }
-    const batch = (data ?? []) as unknown as Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type">>;
-    rows.push(...batch);
+    const batch = (data ?? []) as unknown as Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type" | "description" | "not_for_kids_reason" | "age_range_min" | "age_range_max">>;
+    rows.push(...batch.filter((event) => isPublicEvent(event)));
     if (batch.length < PAGE_SIZE) break;
     from += PAGE_SIZE;
   }
@@ -79,7 +79,7 @@ export async function fetchAllPublicEvents(
 }
 
 export async function fetchAllGrownUpEvents(
-  select = "id, name, updated_at, start_date, status, event_type, not_for_kids_reason"
+  select = "id, name, description, updated_at, start_date, status, event_type, not_for_kids_reason, age_range_min, age_range_max"
 ): Promise<Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason">>> {
   const rows: Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason">> = [];
   let from = 0;
@@ -97,7 +97,7 @@ export async function fetchAllGrownUpEvents(
       console.error("[events-query] Failed to page grown-up events:", error.message);
       break;
     }
-    const batch = (data ?? []) as unknown as Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason">>;
+    const batch = (data ?? []) as unknown as Array<Pick<Event, "id" | "name" | "description" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason" | "age_range_min" | "age_range_max">>;
     rows.push(...batch.filter((event) => isGrownUpEvent(event)));
     if (batch.length < PAGE_SIZE) break;
     from += PAGE_SIZE;
@@ -172,9 +172,9 @@ export async function fetchCalendarEvents(options: {
       console.error("[events-query] Failed to page calendar events:", error.message);
       break;
     }
-    const batch = (data ?? []) as Event[];
+    const batch = ((data ?? []) as Event[]).filter((event) => isPublicEvent(event));
     rows.push(...batch);
-    if (batch.length < PAGE_SIZE) break;
+    if ((data ?? []).length < PAGE_SIZE) break;
     from += PAGE_SIZE;
   }
 
