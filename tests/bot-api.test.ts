@@ -210,6 +210,46 @@ describe("bot feed public payload", () => {
     expect(grownUpPayload.events[0].event_type).toBe("not_for_kids");
   });
 
+  it("includes concerts in both the kids feed and the Cool Parents feed", () => {
+    const concert = sampleEvent({
+      id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+      name: "Matchbox Twenty - 30",
+      event_type: "event",
+      categories: ["music", "shows-performances"],
+      not_for_kids_reason: null,
+      description: "Arena concert",
+    });
+    const kidsPayload = buildFeedPayload([sampleEvent(), concert], {
+      from: "2026-12-30",
+      to: null,
+      city: null,
+      venue: null,
+      keyword: null,
+      free: false,
+      includeHours: true,
+      audience: "kids",
+      page: 1,
+      limit: 25,
+    });
+    const grownUpPayload = buildFeedPayload([sampleEvent(), concert], {
+      from: "2026-12-30",
+      to: null,
+      city: null,
+      venue: null,
+      keyword: null,
+      free: false,
+      includeHours: true,
+      audience: "grown-ups",
+      page: 1,
+      limit: 25,
+    });
+
+    expect(kidsPayload.events.map((event) => event.name)).toContain("Matchbox Twenty - 30");
+    expect(grownUpPayload.events).toHaveLength(1);
+    expect(grownUpPayload.events[0].name).toBe("Matchbox Twenty - 30");
+    expect(grownUpPayload.events[0].url).toBe("https://cool-kids.io/grown-ups/matchbox-twenty-30-eeeeeeee");
+  });
+
   it("paginates and can keep only free keyword matches", () => {
     const payload = buildFeedPayload(
       [

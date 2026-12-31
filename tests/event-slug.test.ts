@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   eventIdSuffix,
   eventPath,
+  listingEventPath,
   eventSlug,
   parseEventSlugSuffix,
   slugifyEventName,
@@ -24,6 +25,11 @@ describe("event slugs", () => {
       name: "Morning Handcrafters",
       event_type: "not_for_kids",
     })).toBe("/grown-ups/morning-handcrafters-3f2b36e8");
+    expect(listingEventPath({
+      id: "3f2b36e8-494d-4016-ad3d-6fc3a46d2c35",
+      name: "Matchbox Twenty - 30",
+      event_type: "event",
+    }, "grown-ups")).toBe("/grown-ups/matchbox-twenty-30-3f2b36e8");
   });
 
   it("strips punctuation and keeps the slug unique with the id suffix", () => {

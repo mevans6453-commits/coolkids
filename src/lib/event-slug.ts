@@ -40,6 +40,15 @@ export function grownUpEventPath(event: { id: string; name: string }): string {
   return `/grown-ups/${eventSlug(event)}`;
 }
 
+/** Cool Parents cards, feeds, and pages use the grown-ups URL, including dual-listed concerts. */
+export function listingEventPath(
+  event: { id: string; name: string; event_type?: string | null },
+  audience: "kids" | "grown-ups" = "kids"
+): string {
+  if (audience === "grown-ups") return grownUpEventPath(event);
+  return eventPath(event);
+}
+
 /** Pull the 8-character id suffix from a slug, if present. */
 export function parseEventSlugSuffix(slug: string): string | null {
   const match = slug.trim().toLowerCase().match(SUFFIX_RE);

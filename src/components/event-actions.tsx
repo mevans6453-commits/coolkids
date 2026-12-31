@@ -7,11 +7,12 @@ import { useAuth } from "./auth-provider";
 import { buildGoogleCalendarUrl } from "@/lib/google-calendar";
 import { MoreHorizontal, CalendarPlus, Share2, EyeOff, Flag, Check, ShieldAlert, X } from "lucide-react";
 import type { Event } from "@/lib/types";
-import { eventPath } from "@/lib/event-slug";
+import { listingEventPath } from "@/lib/event-slug";
 
 type Props = {
   event: Event;
   onHide?: (eventId: string) => void;
+  audience?: "kids" | "grown-ups";
 };
 
 const ADMIN_EMAIL = process.env.NEXT_PUBLIC_ADMIN_EMAIL || "";
@@ -25,7 +26,7 @@ const NOT_FOR_KIDS_REASONS = [
   "Holiday/closure (not an event)",
 ];
 
-export default function EventActions({ event, onHide }: Props) {
+export default function EventActions({ event, onHide, audience = "kids" }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const router = useRouter();
   const { user } = useAuth();
@@ -58,7 +59,7 @@ export default function EventActions({ event, onHide }: Props) {
   }
 
   async function handleShare() {
-    const url = typeof window !== "undefined" ? `${window.location.origin}${eventPath(event)}` : "";
+    const url = typeof window !== "undefined" ? `${window.location.origin}${listingEventPath(event, audience)}` : "";
     const text = `Check out ${event.name}${event.venue ? ` at ${event.venue.name}` : ""} on CoolKids!`;
 
     if (typeof navigator !== "undefined" && navigator.share) {

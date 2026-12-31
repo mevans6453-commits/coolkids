@@ -1,5 +1,5 @@
 import type { Event, Venue } from "@/lib/types";
-import { eventPath } from "@/lib/event-slug";
+import { listingEventPath } from "@/lib/event-slug";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { absoluteUrl } from "@/lib/site";
 import { isGrownUpEvent, isPublicEvent } from "@/lib/event-visibility";
@@ -209,7 +209,7 @@ export function toPublicFeedEvent(
     event_type: eventType,
     source_url: row.source_url,
     image_url: row.image_url,
-    url: absoluteUrl(eventPath(row)),
+    url: absoluteUrl(listingEventPath(row, audience)),
     venue: venue
       ? {
           id: venue.id,

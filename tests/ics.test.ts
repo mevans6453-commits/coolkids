@@ -94,6 +94,17 @@ describe("ICS builder", () => {
     expect(ics).toContain("PRODID:-//Cool Kids//Grown-up Events//EN");
   });
 
+  it("uses Cool Parents URLs for dual-listed concerts in the grown-ups feed", () => {
+    const ics = buildIcsCalendar({
+      name: "Cool Kids Cool Parents events",
+      prodId: "-//Cool Kids//Cool Parents Events//EN",
+      audience: "grown-ups",
+      events: [{ ...event, name: "Kings of Leon", categories: ["music"] }],
+      now: new Date("2026-12-29T15:00:00Z"),
+    });
+    expect(ics).toContain("URL:https://cool-kids.io/grown-ups/kings-of-leon-3f2b36e8");
+  });
+
   it("folds long lines at 75 characters", () => {
     const folded = foldIcsLine("DESCRIPTION:" + "a".repeat(80));
     const [first, second] = folded.split("\r\n");

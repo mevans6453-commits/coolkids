@@ -3,17 +3,18 @@
 import { useState } from "react";
 import { Share2, Check } from "lucide-react";
 import type { Event } from "@/lib/types";
-import { eventPath } from "@/lib/event-slug";
+import { listingEventPath } from "@/lib/event-slug";
 
 type Props = {
   event: Event;
+  audience?: "kids" | "grown-ups";
 };
 
-export default function ShareButton({ event }: Props) {
+export default function ShareButton({ event, audience = "kids" }: Props) {
   const [copied, setCopied] = useState(false);
 
   async function handleShare() {
-    const url = typeof window !== "undefined" ? `${window.location.origin}${eventPath(event)}` : "";
+    const url = typeof window !== "undefined" ? `${window.location.origin}${listingEventPath(event, audience)}` : "";
     const text = `Check out ${event.name}${event.venue ? ` at ${event.venue.name}` : ""} on CoolKids!`;
 
     // Try native share (mobile) first
