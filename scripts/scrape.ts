@@ -21,7 +21,12 @@ async function main() {
     return;
   }
 
-  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+  const hasReadKey = Boolean(
+    process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+  );
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || (!process.env.SUPABASE_SERVICE_ROLE_KEY && !(options.dryRun && hasReadKey))) {
     throw new Error(
       "Missing NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY. Add them as GitHub repository secrets before running the workflow."
     );
@@ -55,6 +60,7 @@ async function main() {
         events_found: summary.events_found,
         events_saved: summary.events_saved,
         dup_skipped: summary.dup_skipped,
+        needs_review: summary.needs_review,
         results: summary.results.map((result) => ({
           venue: result.venue_name,
           strategy: result.strategy_used,

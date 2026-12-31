@@ -10,6 +10,7 @@ import { tribeStrategy } from "./tribe-strategy";
 import { jsonldStrategy } from "./jsonld-strategy";
 import { icalStrategy } from "./ical-strategy";
 import { rssStrategy } from "./rss-strategy";
+import { widgetStrategy } from "./widget-strategy";
 import { htmlStrategy } from "./html-strategy";
 import { playwrightStrategy } from "./playwright-strategy";
 import { llmFallbackStrategy } from "./llm-fallback-strategy";
@@ -35,13 +36,14 @@ export const ALL_STRATEGIES: ScrapeStrategy[] = [
   jsonldStrategy,           // #2 Schema.org JSON-LD
   icalStrategy,             // #3 iCal feeds, including discovered .ics
   rssStrategy,              // #4 RSS/Atom feeds, including LibCal
-  htmlStrategy,             // #5 HTML fallback
-  playwrightStrategy,       // #6 Headless Chromium for JS calendars (CLI / GitHub Actions only)
-  llmFallbackStrategy,      // #7 Optional Claude Haiku fallback after every free strategy
+  widgetStrategy,           // #5 NPS / EventCalendarApp public JSON widgets
+  htmlStrategy,             // #6 HTML fallback
+  playwrightStrategy,       // #7 Headless Chromium for JS calendars (CLI / GitHub Actions only)
+  llmFallbackStrategy,      // #8 Optional Claude Haiku fallback after every free strategy
 ];
 
-export const STRUCTURED_STRATEGY_NAMES = ["tribe", "jsonld", "ical", "rss"];
-export const LAST_RESORT_STRATEGY_NAMES = ["html", "playwright", "llm-fallback"];
+export const STRUCTURED_STRATEGY_NAMES = ["tribe", "jsonld", "ical", "rss", "widget"];
+export const LAST_RESORT_STRATEGY_NAMES = ["rss", "html", "playwright", "llm-fallback"];
 
 export function isPaidStrategy(name: string | null | undefined): boolean {
   return !!name && PAID_STRATEGY_NAMES.includes(name);

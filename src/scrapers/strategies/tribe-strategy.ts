@@ -8,10 +8,11 @@ import type { VenueFetchContext } from "../fetch-context";
 import { createVenueFetchContext } from "../fetch-context";
 import { resolveUrl } from "../feed-discovery";
 import { classifyEventType, extractAge, extractCost, stripHtml } from "../parse-utils";
-import { addDaysYmd, parseLocalSqlDateTime, todayInNewYork } from "../timezone";
+import { parseLocalSqlDateTime } from "../timezone";
+import { scrapeDateWindow } from "../scrape-window";
+import { tribeEventBelongsToVenue } from "../tribe-venue-filter";
 import type { ScrapeStrategy, StrategyResult } from "./types";
 
-const WINDOW_DAYS = 60;
 const PER_PAGE = 50;
 const MAX_PAGES = 8;
 
@@ -76,8 +77,9 @@ async function fetchTribeEvents(
   config: VenueConfig,
   ctx: VenueFetchContext
 ): Promise<StrategyResult> {
-  const startDate = todayInNewYork();
-  const endDate = addDaysYmd(startDate, WINDOW_DAYS);
+  const window = scrapeDateWindow();
+  const startDate = window.start;
+  const endDate = window.end;
   const events: ScrapedEvent[] = [];
   let page = 1;
   let nextUrl: string | null = buildTribeQueryUrl(endpoint, startDate, endDate, page);
@@ -95,7 +97,7 @@ async function fetchTribeEvents(
       return { events: [], error: null };
     }
 
-    const parsed = parseTribePayload(payload, config.default_categories, config.scrape_url);
+    const parsed = parseTribePayload(payload, config.default_categories, config.scrape_url, config);
     events.push(...parsed.events);
 
     nextUrl = parsed.nextRestUrl;
@@ -109,7 +111,8 @@ async function fetchTribeEvents(
 export function parseTribePayload(
   payload: unknown,
   defaultCategories: string[],
-  pageUrl?: string
+  pageUrl?: string,
+  venue?: { venue_name: string; scrape_url: string }
 ): { events: ScrapedEvent[]; nextRestUrl: string | null } {
   if (!payload || typeof payload !== "object") {
     return { events: [], nextRestUrl: null };
@@ -121,7 +124,9 @@ export function parseTribePayload(
 
   for (const raw of rawEvents) {
     if (!raw || typeof raw !== "object") continue;
-    const mapped = mapTribeEvent(raw as Record<string, unknown>, defaultCategories, pageUrl);
+    const item = raw as Record<string, unknown>;
+    if (venue && !tribeEventBelongsToVenue(item, venue)) continue;
+    const mapped = mapTribeEvent(item, defaultCategories, pageUrl);
     if (mapped) events.push(mapped);
   }
 

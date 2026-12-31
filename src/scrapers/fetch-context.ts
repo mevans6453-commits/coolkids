@@ -6,7 +6,7 @@
  */
 
 export const SCRAPE_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 CoolKidsBot/1.0";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 export const SCRAPE_TIMEOUT_MS = 15000;
 
@@ -21,8 +21,8 @@ export type FetchedResource = {
   error: string | null;
 };
 
-export const HTML_SUBPAGE_LIMIT = 10;
-export const HTML_FETCH_BUDGET = 15;
+export const HTML_SUBPAGE_LIMIT = 20;
+export const HTML_FETCH_BUDGET = 28;
 
 export type VenueFetchContext = {
   scrapeUrl: string;
@@ -167,12 +167,41 @@ async function doFetch(
   timeoutMs: number = SCRAPE_TIMEOUT_MS
 ): Promise<FetchedResource> {
   const target = normalizeFetchUrl(url);
+  const first = await fetchOnce(target, fetchImpl, accept, timeoutMs);
+  if (first.ok) return first;
+
+  const shouldRetryHttp1 =
+    first.status === 0 ||
+    first.status === 403 ||
+    first.status === 429 ||
+    /HTTP\/2|PROTOCOL_ERROR|fetch failed|ECONNRESET/i.test(first.error || "");
+
+  if (!shouldRetryHttp1) return first;
+
+  const retry = await fetchHttp1(target, accept, timeoutMs);
+  if (retry.ok) return retry;
+  return retry.error ? retry : first;
+}
+
+function scrapeHeaders(accept?: string): Record<string, string> {
+  return {
+    "User-Agent": SCRAPE_USER_AGENT,
+    Accept: accept || "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "no-cache",
+    Pragma: "no-cache",
+  };
+}
+
+async function fetchOnce(
+  target: string,
+  fetchImpl: FetchLike,
+  accept: string | undefined,
+  timeoutMs: number
+): Promise<FetchedResource> {
   try {
     const response = await fetchImpl(target, {
-      headers: {
-        "User-Agent": SCRAPE_USER_AGENT,
-        Accept: accept || "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-      },
+      headers: scrapeHeaders(accept),
       redirect: "follow",
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -196,4 +225,88 @@ async function doFetch(
       error: err instanceof Error ? err.message : String(err),
     };
   }
+}
+
+async function fetchHttp1(
+  target: string,
+  accept: string | undefined,
+  timeoutMs: number
+): Promise<FetchedResource> {
+  try {
+    const result = await requestHttp1(target, accept, timeoutMs, 0);
+    return result;
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      url: target,
+      contentType: null,
+      text: "",
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+async function requestHttp1(
+  target: string,
+  accept: string | undefined,
+  timeoutMs: number,
+  redirects: number
+): Promise<FetchedResource> {
+  const parsed = new URL(target);
+  const transport = parsed.protocol === "http:" ? await import("node:http") : await import("node:https");
+
+  const response = await new Promise<{
+    status: number;
+    headers: Record<string, string | string[] | undefined>;
+    body: string;
+    url: string;
+  }>((resolve, reject) => {
+    const req = transport.request(
+      parsed,
+      {
+        method: "GET",
+        headers: scrapeHeaders(accept),
+        timeout: timeoutMs,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (chunk) => chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)));
+        res.on("end", () => {
+          resolve({
+            status: res.statusCode || 0,
+            headers: res.headers,
+            body: Buffer.concat(chunks).toString("utf8"),
+            url: target,
+          });
+        });
+      }
+    );
+    req.on("timeout", () => {
+      req.destroy(new Error(`HTTP/1.1 fetch timed out after ${timeoutMs}ms`));
+    });
+    req.on("error", reject);
+    req.end();
+  });
+
+  const location = headerValue(response.headers.location);
+  if (location && response.status >= 300 && response.status < 400 && redirects < 5) {
+    const nextUrl = new URL(location, target).toString();
+    return requestHttp1(nextUrl, accept, timeoutMs, redirects + 1);
+  }
+
+  const ok = response.status >= 200 && response.status < 300;
+  return {
+    ok,
+    status: response.status,
+    url: response.url,
+    contentType: headerValue(response.headers["content-type"]),
+    text: response.body,
+    error: ok ? null : `HTTP ${response.status}`,
+  };
+}
+
+function headerValue(value: string | string[] | undefined): string | null {
+  if (!value) return null;
+  return Array.isArray(value) ? value[0] || null : value;
 }

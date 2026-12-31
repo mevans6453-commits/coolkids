@@ -8,6 +8,7 @@ describe("active scraper strategies", () => {
       "jsonld",
       "ical",
       "rss",
+      "widget",
       "html",
       "playwright",
       "llm-fallback",

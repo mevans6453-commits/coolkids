@@ -6,10 +6,9 @@ import type { VenueFetchContext } from "../fetch-context";
 import { createVenueFetchContext } from "../fetch-context";
 import { discoverFeedsFromHtml, knownFeedCandidates, looksLikeRss } from "../feed-discovery";
 import { looksLikeFeedXml, parseRssFeed } from "../rss-parse";
-import { addDaysYmd, todayInNewYork } from "../timezone";
+import { scrapeDateWindow } from "../scrape-window";
 import type { ScrapeStrategy, StrategyResult } from "./types";
 
-const WINDOW_DAYS = 60;
 const MAX_FEED_FETCHES = 4;
 
 export const rssStrategy: ScrapeStrategy = {
@@ -62,8 +61,7 @@ async function collectRssCandidates(scrapeUrl: string, ctx: VenueFetchContext): 
 }
 
 function scrapeWindow(): { start: string; end: string } {
-  const start = todayInNewYork();
-  return { start, end: addDaysYmd(start, WINDOW_DAYS) };
+  return scrapeDateWindow();
 }
 
 export { parseRssFeed };

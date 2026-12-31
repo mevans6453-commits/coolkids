@@ -17,6 +17,9 @@ import {
   classifyEventType,
   isNonEventHeading,
   stripHtml,
+  inferPageYear,
+  parseDateTitleList,
+  parseSeasonDateLists,
 } from "../parse-utils";
 import {
   createVenueFetchContext,
@@ -84,10 +87,9 @@ export async function parseHtmlForEvents(
   const sections = extractHtmlSections(html);
 
   for (const section of sections) {
-    if (isNonEventHeading(section.heading)) continue;
-
     // Check if the heading IS a date (e.g. "April 1st" on WordPress event pages)
     const headingIsDate = /^(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2}(?:st|nd|rd|th)?$/i.test(section.heading.trim());
+    if (!headingIsDate && isNonEventHeading(section.heading)) continue;
 
     // Try to find a date from <time> elements near this section,
     // or fall back to regex parsing the plain text
@@ -102,12 +104,21 @@ export async function parseHtmlForEvents(
 
     // If the heading was a date, extract the real event name from bold/strong text
     let eventName = section.heading;
+    if (/^date\s*(?:&|and)\s*time$/i.test(eventName)) {
+      const h1 = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+      if (h1) eventName = stripHtml(h1[1]).trim() || eventName;
+    }
     if (headingIsDate) {
       const boldMatch = section.html.match(/<(?:strong|b)>([^<]{4,120})<\/(?:strong|b)>/i);
       if (boldMatch) {
         eventName = stripHtml(boldMatch[1]).trim();
       } else {
-        continue; // Date heading but no bold event name — skip
+        const nextLine = section.text
+          .split("\n")
+          .map((line) => line.trim())
+          .find((line) => line.length >= 5 && line !== section.heading && !/^\d{1,2}(:\d{2})?\s*(am|pm)/i.test(line));
+        if (nextLine) eventName = nextLine.slice(0, 200);
+        else continue; // Date heading but no event name — skip
       }
     }
 
@@ -142,16 +153,27 @@ export async function parseHtmlForEvents(
     });
   }
 
-  // Pass 4: If still no events, look for event links and follow sub-pages
-  // Handles sites like etowahmill.com where /events is just navigation
-  // and real data lives on /event/denimfest, /event/wildlife-expo, etc.
-  // Only the venue page may follow event sub-pages. Sub-pages never crawl further.
-  if (events.length === 0 && scrapeUrl && options.followSubpages !== false) {
+  const pageText = stripHtml(html);
+  const pageYear = inferPageYear(pageText, currentYear);
+  events.push(...parseDateTitleList(pageText, defaultCategories, pageYear));
+  events.push(...parseSeasonDateLists(pageText, defaultCategories, pageYear));
+
+  // Follow event sub-pages when the index has no dates, or when listings
+  // are titles only (Johns Creek, Cobb PARKS). Sub-pages never crawl further.
+  const eventLinkCount = countEventLinks(html, scrapeUrl);
+  const shouldFollowSubpages =
+    events.length === 0 || (eventLinkCount >= 3 && eventLinkCount > events.length);
+  if (shouldFollowSubpages && scrapeUrl && options.followSubpages !== false) {
     const subPageEvents = await followEventLinks(html, scrapeUrl, defaultCategories, context);
     events.push(...subPageEvents);
   }
 
-  return events;
+  if (scrapeUrl && options.followSubpages !== false) {
+    const paged = await followPagination(html, scrapeUrl, defaultCategories, context);
+    events.push(...paged);
+  }
+
+  return dedupeListedEvents(events);
 }
 
 /** Discover event sub-page links and scrape each one */
@@ -177,6 +199,9 @@ async function followEventLinks(
       /\/program\//i,      // /program/something
       /\/activity\//i,     // /activity/something
       /\/show\//i,         // /show/something
+      /\/featured-events\//i,
+      /\/special-events\//i,
+      /\/recreation-parks\//i,
     ];
 
     const eventUrls: string[] = [];
@@ -209,6 +234,8 @@ async function followEventLinks(
         eventUrls.push(normalized);
       } catch { continue; }
     }
+
+    eventUrls.sort((a, b) => eventLinkPriority(b) - eventLinkPriority(a));
 
     if (eventUrls.length === 0) return events;
 
@@ -269,6 +296,88 @@ async function followEventLinks(
   } catch { /* URL parsing error */ }
 
   return events;
+}
+
+async function followPagination(
+  html: string,
+  scrapeUrl: string,
+  defaultCategories: string[],
+  context?: VenueFetchContext
+): Promise<ScrapedEvent[]> {
+  const ctx = context || createVenueFetchContext(scrapeUrl);
+  const events: ScrapedEvent[] = [];
+  const nextUrls = findPaginationUrls(html, scrapeUrl).slice(0, 8);
+
+  for (const url of nextUrls) {
+    if (ctx.aborted || !ctx.canFetchHtmlPage() || ctx.hasVisited(url)) continue;
+    ctx.noteHtmlFetch();
+    const resp = await ctx.fetchUrl(url);
+    if (!resp.ok) continue;
+    const pageEvents = await parseHtmlForEvents(resp.text, defaultCategories, url, ctx, {
+      followSubpages: false,
+    });
+    events.push(...pageEvents);
+  }
+
+  return events;
+}
+
+function findPaginationUrls(html: string, scrapeUrl: string): string[] {
+  const urls: string[] = [];
+  const linkRegex = /<a\b[^>]*href=["']([^"']+)["'][^>]*>/gi;
+  let match: RegExpExecArray | null;
+  while ((match = linkRegex.exec(html)) !== null) {
+    const href = match[1];
+    if (!/(?:[?&]page=\d+|\/page\/\d+|paged=\d+)/i.test(href) && !/rel=["']next["']/i.test(match[0])) {
+      continue;
+    }
+    const resolved = resolveUrl(href, scrapeUrl);
+    if (resolved && !urls.includes(resolved)) urls.push(resolved);
+  }
+  const nextRel = html.match(/<link[^>]*rel=["']next["'][^>]*href=["']([^"']+)["']/i);
+  if (nextRel) {
+    const resolved = resolveUrl(nextRel[1], scrapeUrl);
+    if (resolved && !urls.includes(resolved)) urls.push(resolved);
+  }
+  return urls;
+}
+
+function eventLinkPriority(url: string): number {
+  if (/\/featured-events\//i.test(url) || /\/special-events\//i.test(url)) return 3;
+  if (/\/events?\//i.test(url)) return 2;
+  return 1;
+}
+
+function countEventLinks(html: string, scrapeUrl?: string): number {
+  if (!scrapeUrl) return 0;
+  try {
+    const origin = new URL(scrapeUrl).origin;
+    const linkRegex = /<a[^>]*href=["']([^"']+)["'][^>]*>/gi;
+    let count = 0;
+    let match: RegExpExecArray | null;
+    while ((match = linkRegex.exec(html)) !== null) {
+      const resolved = resolveUrl(match[1], scrapeUrl);
+      if (!resolved || !resolved.startsWith(origin)) continue;
+      if (/\/(events?|featured-events|special-events|calendar|program|activity|show)\//i.test(resolved)) {
+        count += 1;
+      }
+    }
+    return count;
+  } catch {
+    return 0;
+  }
+}
+
+function dedupeListedEvents(events: ScrapedEvent[]): ScrapedEvent[] {
+  const seen = new Set<string>();
+  const unique: ScrapedEvent[] = [];
+  for (const event of events) {
+    const key = `${event.name.toLowerCase()}::${event.start_date}::${event.start_time || ""}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(event);
+  }
+  return unique;
 }
 
 /** Extract event info from OG/meta tags as last resort */

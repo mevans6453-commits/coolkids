@@ -124,36 +124,36 @@ export class EventDedupeIndex {
   }
 
   findDuplicate(event: DedupeEvent, currentVenueId?: string | null): DedupeDecision {
-    const source = normalizeSourceUrl(event.source_url);
-    if (source) {
-      const existing = this.bySourceUrl.get(source);
-      if (existing && existing.venue_id !== currentVenueId) {
-        return {
-          duplicate: true,
-          reason: `source URL already saved for another venue`,
-        };
-      }
-      if (existing && !currentVenueId) {
-        return { duplicate: true, reason: "source URL already saved" };
-      }
-    }
-
+    // Keep each venue's own events. Sister venues and city calendars often
+    // share titles or source URLs; those are not duplicates of this venue.
     if (!event.name || !event.start_date) return { duplicate: false };
 
     const incomingTime = normalizeEventTime(event.start_time);
+    const incomingSource = normalizeSourceUrl(event.source_url);
 
     for (const existing of this.events) {
-      if (currentVenueId && existing.venue_id === currentVenueId) continue;
+      if (currentVenueId && existing.venue_id !== currentVenueId) continue;
       if (!datesOverlap(event, existing)) continue;
+
+      const exact = normalizeEventTitle(event.name) === normalizeEventTitle(existing.name);
+      if (exact && existing.start_date === event.start_date) {
+        // Same venue + same title + same date is an update, not a skip.
+        continue;
+      }
+
+      const existingSource = normalizeSourceUrl(existing.source_url);
+      if (incomingSource && existingSource && incomingSource === existingSource) {
+        return { duplicate: true, reason: "source URL already saved for this venue" };
+      }
+
       if (!titlesAreNearDuplicates(event.name, existing.name)) continue;
       const existingTime = normalizeEventTime(existing.start_time);
       if (incomingTime && existingTime && incomingTime !== existingTime) continue;
-      const exact = normalizeEventTitle(event.name) === normalizeEventTitle(existing.name);
       return {
         duplicate: true,
         reason: exact
-          ? `same title and date already saved${existing.venue_id ? " for another venue" : ""}`
-          : `near-duplicate title already saved${existing.venue_id ? " for another venue" : ""}`,
+          ? "same title and date already saved for this venue"
+          : "near-duplicate title already saved for this venue",
       };
     }
 

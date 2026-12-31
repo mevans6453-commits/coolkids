@@ -232,3 +232,33 @@ describe("extractDate", () => {
     expect(extractDate("Just some random text without a date", 2026)).toBeNull();
   });
 });
+
+describe("recently ended events", () => {
+  it("keeps events that ended within the last 60 days", () => {
+    const recent = validateScrapedEvents(
+      [
+        {
+          name: "Christmas Open House",
+          description: "Holiday open house at the farm",
+          start_date: "2026-11-05",
+          end_date: null,
+          start_time: "10 AM",
+          end_time: null,
+          cost: null,
+          cost_min: null,
+          cost_max: null,
+          is_free: false,
+          pricing_notes: null,
+          age_range_min: null,
+          age_range_max: null,
+          event_type: "event",
+          categories: [],
+          source_url: "https://example.com/events",
+          image_url: null,
+        },
+      ],
+      "Scottsdale Farms"
+    );
+    expect(recent.valid[0]?.name).toBe("Christmas Open House");
+  });
+});
