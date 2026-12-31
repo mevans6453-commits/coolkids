@@ -12,25 +12,25 @@ Cool Kids lists family-friendly events near Canton, GA, Cherokee County, and Nor
 - This weekend: ${SITE_URL}/this-weekend
 - Venues: ${SITE_URL}/venues
 - Event pages: ${SITE_URL}/events/{slug}
-- Grown-ups: ${SITE_URL}/grown-ups
-- Grown-up event pages: ${SITE_URL}/grown-ups/{slug}
+- Cool Parents: ${SITE_URL}/grown-ups
+- Cool Parents event pages: ${SITE_URL}/grown-ups/{slug}
 
 ## Feeds
 - Calendar (ICS): ${SITE_URL}/calendar.ics
-- Grown-ups calendar (ICS): ${SITE_URL}/grown-ups/calendar.ics
+- Cool Parents calendar (ICS): ${SITE_URL}/grown-ups/calendar.ics
 - Sitemap: ${SITE_URL}/sitemap.xml
 - Agent event search (JSON): ${SITE_URL}/api/v1/events
 - OpenAPI: ${SITE_URL}/openapi.json
 
 Optional calendar filters: ${SITE_URL}/calendar.ics?city=Canton or ${SITE_URL}/calendar.ics?venue=Tellus
-The kids calendar never includes adult events. Use the grown-ups calendar for those.
+The kids calendar never includes Cool Parents events. Use the Cool Parents calendar for date nights, concerts, and nights out. Senior and civic events stay hidden from both calendars.
 
 ## Agent API
 
 ### Search events
 GET ${SITE_URL}/api/v1/events
 
-Defaults to upcoming published family events. Drafts, cancelled events, and not-for-kids events are omitted unless you opt in.
+Defaults to upcoming published family events. Drafts, cancelled events, senior/civic events, and Cool Parents events are omitted unless you opt in.
 Each event includes a canonical \`url\` on cool-kids.io.
 
 Filters:
@@ -40,7 +40,7 @@ Filters:
 - q or keyword: search name, description, venue, and city
 - free=true: only free events
 - include_hours=false: hide venue hours
-- audience=grown-ups: return adult events instead of family events (default is kids)
+- audience=cool-parents or audience=grown-ups: return Cool Parents events instead of family events (default is kids). Senior and civic events stay hidden.
 - page, limit: pagination (default 25, max 50)
 
 Example:

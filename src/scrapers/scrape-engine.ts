@@ -654,7 +654,7 @@ async function saveEvents(
     const estimatedAttendance = estimateAttendance(event);
 
     // Check if event should be auto-flagged as not for kids
-    const notForKidsReasonText = notForKidsReason(event.name, event.description);
+    const notForKidsReasonText = notForKidsReason(event.name, event.description, event.age_range_min);
     const notForKidsCheck = notForKidsReasonText
       ? { flagged: true as const, reason: notForKidsReasonText }
       : { flagged: false as const };

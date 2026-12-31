@@ -14,6 +14,17 @@ describe("grown-up visibility", () => {
     expect(isGrownUpEvent(adult)).toBe(true);
   });
 
+  it("hides senior adult events from Cool Parents", () => {
+    expect(
+      isGrownUpEvent({
+        status: "published",
+        event_type: "not_for_kids",
+        name: "AARP Driving Course",
+        not_for_kids_reason: "AARP/senior program",
+      })
+    ).toBe(false);
+  });
+
   it("hides closures and wrong-audience rows from the grown-ups list", () => {
     expect(
       isGrownUpEvent({

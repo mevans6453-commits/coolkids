@@ -8,9 +8,14 @@ import { todayInNewYork } from "@/scrapers/timezone";
 import { fetchUpcomingGrownUpEvents } from "@/lib/events-query";
 
 export const metadata = {
-  title: "Grown-ups - Cool Kids",
+  title: "Cool Parents - Cool Kids",
   description:
-    "Adult events near Canton, GA and North Georgia: concerts, date nights, classes, and nights out. Kept separate from the kids listings.",
+    "Date nights, concerts and grown-up fun for parents who still like to go out. Cool Kids is for cool parents too.",
+  openGraph: {
+    title: "Cool Parents - Cool Kids",
+    description:
+      "Date nights, concerts and grown-up fun for parents who still like to go out.",
+  },
 };
 
 export const revalidate = 300;
@@ -40,11 +45,11 @@ export default async function GrownUpsPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10">
-      <p className="text-sm font-medium uppercase tracking-wider text-stone-500">Adults</p>
-      <h1 className="mt-1 text-3xl font-bold text-gray-900">Grown-ups</h1>
+      <p className="text-sm font-medium uppercase tracking-wider text-stone-500">For parents</p>
+      <h1 className="mt-1 text-3xl font-bold text-gray-900">Cool Parents</h1>
       <p className="mt-2 max-w-2xl text-gray-600">
-        Concerts, date nights, classes, and other adult events around Cherokee County and North Georgia.
-        These stay off the kids calendar and family listings.
+        Date nights, concerts and grown-up fun for parents who still like to go out.
+        Cool Kids is for cool parents too — just not the kids calendar.
       </p>
       <div className="mt-4">
         <GrownUpsCalendarSubscribe />
@@ -53,9 +58,9 @@ export default async function GrownUpsPage() {
       {displayEvents.length === 0 && (
         <div className="mt-10 rounded-lg border-2 border-dashed border-gray-300 p-12 text-center">
           <Calendar className="mx-auto h-12 w-12 text-gray-400" />
-          <h3 className="mt-4 text-lg font-medium text-gray-900">No grown-up events yet</h3>
+          <h3 className="mt-4 text-lg font-medium text-gray-900">No Cool Parents events yet</h3>
           <p className="mt-2 text-gray-500">
-            Adult events will appear here when venues post them. Check back soon.
+            Date nights, concerts, and nights out will appear here when venues post them. Check back soon.
           </p>
         </div>
       )}

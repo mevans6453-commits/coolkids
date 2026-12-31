@@ -33,10 +33,10 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const name = decodeHtmlEntities(event.name);
   const venueName = event.venue?.name ?? "Local venue";
   const city = event.venue?.city ?? "North Georgia";
-  const title = `${name} – ${venueName}, ${city} | Cool Kids Grown-ups`;
+  const title = `${name} – ${venueName}, ${city} | Cool Parents`;
   const description = event.description
     ? decodeHtmlEntities(event.description).slice(0, 160)
-    : `${name} at ${venueName} in ${city}. Adult event details, date, time, and cost on Cool Kids Grown-ups.`;
+    : `${name} at ${venueName} in ${city}. Date night and grown-up event details on Cool Kids Cool Parents.`;
   const canonical = absoluteUrl(grownUpEventPath(event));
 
   return {
@@ -113,7 +113,7 @@ export default async function GrownUpEventPage({ params }: PageProps) {
           </li>
           <li aria-hidden="true">/</li>
           <li>
-            <Link href="/grown-ups" className="hover:text-stone-800">Grown-ups</Link>
+            <Link href="/grown-ups" className="hover:text-stone-800">Cool Parents</Link>
           </li>
           <li aria-hidden="true">/</li>
           <li className="text-gray-700">{name}</li>
@@ -121,7 +121,7 @@ export default async function GrownUpEventPage({ params }: PageProps) {
       </nav>
 
       <p className="mt-4 inline-flex rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wide text-stone-600">
-        Adults
+        Cool Parents
       </p>
 
       {past && (

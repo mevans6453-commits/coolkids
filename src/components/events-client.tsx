@@ -12,6 +12,7 @@ import EventCard from "./event-card";
 import EventCalendar from "./event-calendar";
 import EventFilters, { type SortOption, type TimeFilter, type CostFilter, type ViewMode, type GroupBy } from "./event-filters";
 import { mergeConsecutiveEvents } from "@/lib/event-utils";
+import { isPublicEvent } from "@/lib/event-visibility";
 import { haversineDistance, zipToCoords, getProximityTier, TIER_LABELS, type ProximityTier } from "@/lib/geo-utils";
 
 type Props = {
@@ -211,8 +212,8 @@ export default function EventsClient({ events, interactionCounts }: Props) {
       );
     }
 
-    // Hide not_for_kids events
-    result = result.filter((e) => e.event_type !== "not_for_kids");
+    // Hide not_for_kids and senior/civic events
+    result = result.filter((e) => e.event_type !== "not_for_kids" && isPublicEvent(e));
 
     // Age filter — show events that OVERLAP the selected range
     // Null-age events only pass if they have kid-friendly categories

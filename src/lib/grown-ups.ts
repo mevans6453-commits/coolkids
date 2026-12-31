@@ -22,6 +22,8 @@ export function isLiveMusicEvent(
   ) && /\b(music|show|concert|band|karaoke|comedy)\b/i.test(haystack);
 }
 
+export { collapseNearDuplicateEvents } from "@/lib/audience";
+
 export function uniqueSorted(values: Array<string | null | undefined>): string[] {
   return Array.from(
     new Set(values.map((value) => (value || "").trim()).filter(Boolean))

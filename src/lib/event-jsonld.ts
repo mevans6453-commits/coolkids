@@ -12,7 +12,7 @@ export function buildEventJsonLd(event: Event): JsonLd {
   const description = event.description
     ? decodeHtmlEntities(event.description)
     : grownUp
-      ? `${name}${event.venue ? ` at ${event.venue.name}` : ""} — an adult event listed on Cool Kids Grown-ups.`
+      ? `${name}${event.venue ? ` at ${event.venue.name}` : ""} — a Cool Parents event listed on Cool Kids.`
       : `${name}${event.venue ? ` at ${event.venue.name}` : ""} — a family event listed on Cool Kids.`;
   const url = absoluteUrl(eventPath(event));
   const startDate = toNewYorkIso(event.start_date, event.start_time);
@@ -72,7 +72,7 @@ export function buildBreadcrumbJsonLd(event: Event): JsonLd {
   const items = [
     { name: "Home", path: "/" },
     grownUp
-      ? { name: "Grown-ups", path: "/grown-ups" }
+      ? { name: "Cool Parents", path: "/grown-ups" }
       : { name: "Events", path: "/events" },
     { name: decodeHtmlEntities(event.name), path: eventPath(event) },
   ];

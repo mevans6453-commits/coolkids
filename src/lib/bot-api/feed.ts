@@ -105,10 +105,10 @@ export function parseBotFeedFilters(
   }
 
   const audienceParam = (searchParams.get("audience") || "kids").trim().toLowerCase();
-  if (audienceParam !== "kids" && audienceParam !== "grown-ups") {
-    return { ok: false, error: "audience must be kids or grown-ups." };
+  if (audienceParam !== "kids" && audienceParam !== "grown-ups" && audienceParam !== "cool-parents") {
+    return { ok: false, error: "audience must be kids, cool-parents, or grown-ups." };
   }
-  const audience = audienceParam as BotFeedAudience;
+  const audience: BotFeedAudience = audienceParam === "kids" ? "kids" : "grown-ups";
 
   const city = escapeIlike(searchParams.get("city") || "") || null;
   const venue = (searchParams.get("venue") || "").trim() || null;

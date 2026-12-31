@@ -4,7 +4,7 @@ import { decodeHtmlEntities } from "@/lib/html-utils";
 import { formatDateRange } from "@/lib/event-utils";
 
 export const runtime = "edge";
-export const alt = "Cool Kids grown-up event";
+export const alt = "Cool Kids Cool Parents event";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -15,7 +15,7 @@ type Props = {
 export default async function Image({ params }: Props) {
   const { slug } = await params;
   const event = await fetchGrownUpEventBySlug(slug);
-  const name = event ? decodeHtmlEntities(event.name) : "Grown-up event";
+  const name = event ? decodeHtmlEntities(event.name) : "Cool Parents event";
   const venue = event?.venue
     ? `${event.venue.name}, ${event.venue.city}`
     : "Cherokee County & North Georgia";
@@ -37,7 +37,7 @@ export default async function Image({ params }: Props) {
         }}
       >
         <div style={{ display: "flex", fontSize: 28, fontWeight: 700, color: "#e7e5e4" }}>
-          CoolKids · Grown-ups
+          CoolKids · Cool Parents
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
           <div style={{ display: "flex", fontSize: 56, fontWeight: 800, lineHeight: 1.15 }}>
@@ -53,7 +53,7 @@ export default async function Image({ params }: Props) {
           </div>
         </div>
         <div style={{ display: "flex", fontSize: 20, color: "rgba(255,255,255,0.55)" }}>
-          Adult events near Canton, GA · cool-kids.io/grown-ups
+          Date nights and grown-up fun · cool-kids.io/grown-ups
         </div>
       </div>
     ),
