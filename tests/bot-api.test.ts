@@ -85,6 +85,15 @@ describe("bot feed filters", () => {
     expect(parsed.filters.limit).toBe(25);
     expect(parsed.filters.page).toBe(1);
     expect(parsed.filters.includeHours).toBe(true);
+    expect(parsed.filters.audience).toBe("kids");
+  });
+
+  it("accepts an explicit grown-ups audience and rejects unknown values", () => {
+    const parsed = parseBotFeedFilters(new URLSearchParams("audience=grown-ups"), "2026-12-30");
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.filters.audience).toBe("grown-ups");
+    expect(parseBotFeedFilters(new URLSearchParams("audience=all"), "2026-12-30").ok).toBe(false);
   });
 
   it("accepts city, venue, keyword, free, and date range filters", () => {
@@ -143,6 +152,7 @@ describe("bot feed public payload", () => {
         keyword: null,
         free: false,
         includeHours: true,
+        audience: "kids",
         page: 1,
         limit: 25,
       }
@@ -150,6 +160,51 @@ describe("bot feed public payload", () => {
 
     expect(payload.events).toHaveLength(1);
     expect(payload.events[0].name).toBe("Morning Handcrafters");
+  });
+
+  it("returns adult events only when audience is grown-ups", () => {
+    const adult = sampleEvent({
+      id: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+      name: "Trivia Night",
+      event_type: "not_for_kids",
+      not_for_kids_reason: "trivia",
+    });
+    const kidsPayload = buildFeedPayload(
+      [sampleEvent(), adult],
+      {
+        from: "2026-12-30",
+        to: null,
+        city: null,
+        venue: null,
+        keyword: null,
+        free: false,
+        includeHours: true,
+        audience: "kids",
+        page: 1,
+        limit: 25,
+      }
+    );
+    const grownUpPayload = buildFeedPayload(
+      [sampleEvent(), adult],
+      {
+        from: "2026-12-30",
+        to: null,
+        city: null,
+        venue: null,
+        keyword: null,
+        free: false,
+        includeHours: true,
+        audience: "grown-ups",
+        page: 1,
+        limit: 25,
+      }
+    );
+
+    expect(kidsPayload.events).toHaveLength(1);
+    expect(grownUpPayload.events).toHaveLength(1);
+    expect(grownUpPayload.events[0].name).toBe("Trivia Night");
+    expect(grownUpPayload.events[0].url).toBe("https://cool-kids.io/grown-ups/trivia-night-bbbbbbbb");
+    expect(grownUpPayload.events[0].event_type).toBe("not_for_kids");
   });
 
   it("paginates and can keep only free keyword matches", () => {
@@ -171,6 +226,7 @@ describe("bot feed public payload", () => {
         keyword: "handcrafters",
         free: true,
         includeHours: true,
+        audience: "kids",
         page: 1,
         limit: 1,
       }
@@ -297,10 +353,16 @@ describe("bot discovery", () => {
     const llms = await getLlmsTxt().text();
     expect(llms).toContain("/api/v1/events");
     expect(llms).toContain("/api/v1/events/submit");
+    expect(llms).toContain("/grown-ups");
+    expect(llms).toContain("audience=grown-ups");
     expect(llms).toContain("curl");
 
     const openapi = await getOpenApi().json();
     expect(openapi.paths["/api/v1/events"]).toBeTruthy();
     expect(openapi.paths["/api/v1/events/submit"]).toBeTruthy();
+    const audienceParam = openapi.paths["/api/v1/events"].get.parameters.find(
+      (param: { name: string }) => param.name === "audience"
+    );
+    expect(audienceParam).toBeTruthy();
   });
 });

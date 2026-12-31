@@ -8,9 +8,12 @@ type JsonLd = Record<string, unknown>;
 
 export function buildEventJsonLd(event: Event): JsonLd {
   const name = decodeHtmlEntities(event.name);
+  const grownUp = event.event_type === "not_for_kids";
   const description = event.description
     ? decodeHtmlEntities(event.description)
-    : `${name}${event.venue ? ` at ${event.venue.name}` : ""} — a family event listed on Cool Kids.`;
+    : grownUp
+      ? `${name}${event.venue ? ` at ${event.venue.name}` : ""} — an adult event listed on Cool Kids Grown-ups.`
+      : `${name}${event.venue ? ` at ${event.venue.name}` : ""} — a family event listed on Cool Kids.`;
   const url = absoluteUrl(eventPath(event));
   const startDate = toNewYorkIso(event.start_date, event.start_time);
   const endDate = event.end_date || event.end_time
@@ -65,9 +68,12 @@ export function buildEventJsonLd(event: Event): JsonLd {
 }
 
 export function buildBreadcrumbJsonLd(event: Event): JsonLd {
+  const grownUp = event.event_type === "not_for_kids";
   const items = [
     { name: "Home", path: "/" },
-    { name: "Events", path: "/events" },
+    grownUp
+      ? { name: "Grown-ups", path: "/grown-ups" }
+      : { name: "Events", path: "/events" },
     { name: decodeHtmlEntities(event.name), path: eventPath(event) },
   ];
 

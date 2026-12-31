@@ -7,8 +7,8 @@ import EventsClient from "@/components/events-client";
 import CalendarSubscribe from "@/components/calendar-subscribe";
 import { displayStartTime } from "@/lib/event-quality";
 import { todayInNewYork } from "@/scrapers/timezone";
-import { eventPath } from "@/lib/event-slug";
-import { isPublicEvent } from "@/lib/event-visibility";
+import { eventPath, grownUpEventPath } from "@/lib/event-slug";
+import { isGrownUpEvent, isPublicEvent } from "@/lib/event-visibility";
 
 export const metadata = {
   title: "Events - CoolKids",
@@ -32,6 +32,9 @@ export default async function EventsPage({
       .maybeSingle();
     if (legacyEvent && isPublicEvent(legacyEvent as Event)) {
       redirect(eventPath(legacyEvent as Event));
+    }
+    if (legacyEvent && isGrownUpEvent(legacyEvent as Event)) {
+      redirect(grownUpEventPath(legacyEvent as Event));
     }
   }
 

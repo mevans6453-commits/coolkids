@@ -22,7 +22,7 @@ export function buildOpenApiDocument() {
         get: {
           summary: "Search public family events",
           description:
-            "Returns upcoming published events by default. Drafts, cancelled events, and not-for-kids events are omitted.",
+            "Returns upcoming published family events by default. Drafts, cancelled events, and not-for-kids events are omitted unless audience=grown-ups.",
           parameters: [
             { name: "from", in: "query", schema: { type: "string", format: "date" }, description: "Start of date range. Defaults to today in America/New_York." },
             { name: "to", in: "query", schema: { type: "string", format: "date" }, description: "End of date range." },
@@ -31,6 +31,7 @@ export function buildOpenApiDocument() {
             { name: "q", in: "query", schema: { type: "string" }, description: "Keyword search across event name, description, venue, and city." },
             { name: "free", in: "query", schema: { type: "boolean" }, description: "If true, only free events." },
             { name: "include_hours", in: "query", schema: { type: "boolean", default: true }, description: "Venue hours are public on the site. Set false to hide them." },
+            { name: "audience", in: "query", schema: { type: "string", enum: ["kids", "grown-ups"], default: "kids" }, description: "Defaults to kids. Set grown-ups to return adult events from the separate Grown-ups section." },
             { name: "page", in: "query", schema: { type: "integer", default: 1 } },
             { name: "limit", in: "query", schema: { type: "integer", default: BOT_FEED_DEFAULT_LIMIT, maximum: BOT_FEED_MAX_LIMIT } },
           ],

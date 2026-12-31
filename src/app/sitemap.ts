@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
-import { fetchAllPublicEvents } from "@/lib/events-query";
-import { eventPath } from "@/lib/event-slug";
+import { fetchAllGrownUpEvents, fetchAllPublicEvents } from "@/lib/events-query";
+import { eventPath, grownUpEventPath } from "@/lib/event-slug";
 import { SITE_URL } from "@/lib/site";
 
 export const revalidate = 3600;
@@ -16,12 +16,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/suggest/venue",
     "/suggest/event",
     "/subscribe",
+    "/grown-ups",
   ];
 
   const staticEntries: MetadataRoute.Sitemap = pages.map((path) => ({
     url: `${SITE_URL}${path || "/"}`,
     lastModified: now,
-    changeFrequency: path === "" || path === "/events" || path === "/this-weekend" ? "daily" : "weekly",
+    changeFrequency: path === "" || path === "/events" || path === "/this-weekend" || path === "/grown-ups" ? "daily" : "weekly",
     priority: path === "" ? 1 : 0.7,
   }));
 
@@ -35,5 +36,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   }));
 
-  return [...staticEntries, ...eventEntries];
+  const grownUpEvents = await fetchAllGrownUpEvents();
+  const grownUpEntries: MetadataRoute.Sitemap = grownUpEvents.map((event) => ({
+    url: `${SITE_URL}${grownUpEventPath(event)}`,
+    lastModified: event.updated_at ? new Date(event.updated_at) : now,
+    changeFrequency: "weekly",
+    priority: 0.5,
+  }));
+
+  return [...staticEntries, ...eventEntries, ...grownUpEntries];
 }
