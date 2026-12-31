@@ -38,15 +38,19 @@ export async function loadPublicFeedEvents(
       .select(PUBLIC_EVENT_SELECT)
       .eq("status", "published")
       .eq("venue.is_active", true)
-      .neq("event_type", "not_for_kids")
       .or(`end_date.gte.${filters.from},and(end_date.is.null,start_date.gte.${filters.from})`)
       .order("start_date", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
 
+    if (filters.audience === "grown-ups") {
+      query = query.eq("event_type", "not_for_kids");
+    } else {
+      query = query.neq("event_type", "not_for_kids");
+    }
     if (filters.to) {
       query = query.lte("start_date", filters.to);
     }
-    if (!filters.includeHours) {
+    if (!filters.includeHours || filters.audience === "grown-ups") {
       query = query.neq("event_type", "hours");
     }
     if (filters.free) {
@@ -77,12 +81,12 @@ export async function loadPublicFeedEvents(
 
 export function buildFeedPayload(rows: Event[], filters: BotFeedFilters) {
   const visible = rows
-    .filter((row) => isFeedVisibleEvent(row))
+    .filter((row) => isFeedVisibleEvent(row, filters.audience))
     .filter((row) => eventOverlapsRange(row, filters.from, filters.to))
-    .filter((row) => (filters.includeHours ? true : row.event_type !== "hours"))
+    .filter((row) => (filters.includeHours && filters.audience !== "grown-ups" ? true : row.event_type !== "hours"))
     .filter((row) => (filters.free ? row.is_free : true))
     .filter((row) => (filters.keyword ? matchesKeyword(row, filters.keyword) : true))
-    .map((row) => toPublicFeedEvent(row))
+    .map((row) => toPublicFeedEvent(row, filters.audience))
     .filter((row): row is BotFeedEvent => row !== null);
 
   const page = paginateItems(visible, filters.page, filters.limit);
@@ -97,6 +101,7 @@ export function buildFeedPayload(rows: Event[], filters: BotFeedFilters) {
       keyword: filters.keyword,
       free: filters.free,
       include_hours: filters.includeHours,
+      audience: filters.audience,
     },
     pagination: {
       page: page.page,

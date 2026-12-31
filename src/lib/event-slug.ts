@@ -26,8 +26,18 @@ export function eventSlug(event: { id: string; name: string }): string {
   return `${slugifyEventName(event.name)}-${eventIdSuffix(event.id)}`;
 }
 
-export function eventPath(event: { id: string; name: string }): string {
-  return `/events/${eventSlug(event)}`;
+export function eventPath(event: {
+  id: string;
+  name: string;
+  event_type?: string | null;
+}): string {
+  const slug = eventSlug(event);
+  if (event.event_type === "not_for_kids") return `/grown-ups/${slug}`;
+  return `/events/${slug}`;
+}
+
+export function grownUpEventPath(event: { id: string; name: string }): string {
+  return `/grown-ups/${eventSlug(event)}`;
 }
 
 /** Pull the 8-character id suffix from a slug, if present. */

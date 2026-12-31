@@ -3,8 +3,8 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Calendar, Clock, ExternalLink, MapPin } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { fetchEventBySlug } from "@/lib/events-query";
-import { eventPath, eventSlug } from "@/lib/event-slug";
+import { fetchEventBySlug, fetchGrownUpEventBySlug } from "@/lib/events-query";
+import { eventPath, eventSlug, grownUpEventPath } from "@/lib/event-slug";
 import { isPastEvent } from "@/lib/event-visibility";
 import { buildBreadcrumbJsonLd, buildEventJsonLd } from "@/lib/event-jsonld";
 import { formatDateRange } from "@/lib/event-utils";
@@ -28,6 +28,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const { slug } = await params;
   const event = await fetchEventBySlug(slug);
   if (!event) {
+    const grownUp = await fetchGrownUpEventBySlug(slug);
+    if (grownUp) redirect(grownUpEventPath(grownUp));
     return { title: "Event not found | Cool Kids", robots: { index: false, follow: false } };
   }
 
@@ -62,7 +64,11 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 export default async function EventPage({ params }: PageProps) {
   const { slug } = await params;
   const event = await fetchEventBySlug(slug);
-  if (!event) notFound();
+  if (!event) {
+    const grownUp = await fetchGrownUpEventBySlug(slug);
+    if (grownUp) redirect(grownUpEventPath(grownUp));
+    notFound();
+  }
 
   const canonicalSlug = eventSlug(event);
   if (slug !== canonicalSlug) {

@@ -83,6 +83,17 @@ describe("ICS builder", () => {
     expect(ics).toContain("DTEND;VALUE=DATE:20261231");
   });
 
+  it("uses grown-up event URLs for adult events", () => {
+    const ics = buildIcsCalendar({
+      name: "Cool Kids grown-up events",
+      prodId: "-//Cool Kids//Grown-up Events//EN",
+      events: [{ ...event, event_type: "not_for_kids", name: "Trivia Night" }],
+      now: new Date("2026-12-29T15:00:00Z"),
+    });
+    expect(ics).toContain("URL:https://cool-kids.io/grown-ups/trivia-night-3f2b36e8");
+    expect(ics).toContain("PRODID:-//Cool Kids//Grown-up Events//EN");
+  });
+
   it("folds long lines at 75 characters", () => {
     const folded = foldIcsLine("DESCRIPTION:" + "a".repeat(80));
     const [first, second] = folded.split("\r\n");

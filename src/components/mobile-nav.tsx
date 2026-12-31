@@ -50,6 +50,13 @@ export default function MobileNav() {
             >
               Suggest
             </a>
+            <Link
+              href="/grown-ups"
+              onClick={() => setOpen(false)}
+              className="mx-4 mt-1 rounded-lg border border-stone-200 bg-stone-50 px-4 py-3 text-base font-medium text-stone-700 hover:bg-stone-100"
+            >
+              Grown-ups
+            </Link>
             {user && (
               <a
                 href="/my-events"

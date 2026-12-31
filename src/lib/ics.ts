@@ -8,6 +8,7 @@ const PRODID = "-//Cool Kids//Family Events//EN";
 
 export type IcsCalendarOptions = {
   name?: string;
+  prodId?: string;
   events: Event[];
   now?: Date;
 };
@@ -15,6 +16,7 @@ export type IcsCalendarOptions = {
 /** Build a valid RFC 5545 calendar with America/New_York timezone. */
 export function buildIcsCalendar({
   name = "Cool Kids family events",
+  prodId = PRODID,
   events,
   now = new Date(),
 }: IcsCalendarOptions): string {
@@ -22,7 +24,7 @@ export function buildIcsCalendar({
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    `PRODID:${PRODID}`,
+    `PRODID:${prodId}`,
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     `X-WR-CALNAME:${escapeIcsText(name)}`,
@@ -148,4 +150,15 @@ export function calendarFeedUrl(filters?: { city?: string; venue?: string }): st
 
 export function calendarWebcalUrl(filters?: { city?: string; venue?: string }): string {
   return calendarFeedUrl(filters).replace(/^https:/, "webcal:");
+}
+
+export function grownUpCalendarFeedUrl(filters?: { city?: string; venue?: string }): string {
+  const url = new URL("/grown-ups/calendar.ics", SITE_URL);
+  if (filters?.city) url.searchParams.set("city", filters.city);
+  if (filters?.venue) url.searchParams.set("venue", filters.venue);
+  return url.toString();
+}
+
+export function grownUpCalendarWebcalUrl(filters?: { city?: string; venue?: string }): string {
+  return grownUpCalendarFeedUrl(filters).replace(/^https:/, "webcal:");
 }

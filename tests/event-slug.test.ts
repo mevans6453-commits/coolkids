@@ -19,6 +19,11 @@ describe("event slugs", () => {
       id: "3f2b36e8-494d-4016-ad3d-6fc3a46d2c35",
       name: "Morning Handcrafters",
     })).toBe("/events/morning-handcrafters-3f2b36e8");
+    expect(eventPath({
+      id: "3f2b36e8-494d-4016-ad3d-6fc3a46d2c35",
+      name: "Morning Handcrafters",
+      event_type: "not_for_kids",
+    })).toBe("/grown-ups/morning-handcrafters-3f2b36e8");
   });
 
   it("strips punctuation and keeps the slug unique with the id suffix", () => {

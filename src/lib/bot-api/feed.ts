@@ -2,7 +2,7 @@ import type { Event, Venue } from "@/lib/types";
 import { eventPath } from "@/lib/event-slug";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { absoluteUrl } from "@/lib/site";
-import { isPublicEvent } from "@/lib/event-visibility";
+import { isGrownUpEvent, isPublicEvent } from "@/lib/event-visibility";
 import { todayInNewYork } from "@/scrapers/timezone";
 import {
   BOT_FEED_DEFAULT_LIMIT,
@@ -17,6 +17,8 @@ import {
   parsePositiveInt,
 } from "./sanitize";
 
+export type BotFeedAudience = "kids" | "grown-ups";
+
 export type BotFeedFilters = {
   from: string;
   to: string | null;
@@ -25,6 +27,7 @@ export type BotFeedFilters = {
   keyword: string | null;
   free: boolean;
   includeHours: boolean;
+  audience: BotFeedAudience;
   page: number;
   limit: number;
 };
@@ -45,7 +48,7 @@ export type BotFeedEvent = {
   age_range_min: number | null;
   age_range_max: number | null;
   categories: string[];
-  event_type: "event" | "hours";
+  event_type: "event" | "hours" | "not_for_kids";
   source_url: string | null;
   image_url: string | null;
   url: string;
@@ -101,6 +104,12 @@ export function parseBotFeedFilters(
     return { ok: false, error: "include_hours must be true or false." };
   }
 
+  const audienceParam = (searchParams.get("audience") || "kids").trim().toLowerCase();
+  if (audienceParam !== "kids" && audienceParam !== "grown-ups") {
+    return { ok: false, error: "audience must be kids or grown-ups." };
+  }
+  const audience = audienceParam as BotFeedAudience;
+
   const city = escapeIlike(searchParams.get("city") || "") || null;
   const venue = (searchParams.get("venue") || "").trim() || null;
   const keyword = escapeIlike(
@@ -117,6 +126,7 @@ export function parseBotFeedFilters(
       keyword,
       free: freeFlag === true,
       includeHours: hoursFlag !== false,
+      audience,
       page,
       limit,
     },
@@ -128,8 +138,15 @@ export function venueFromRow(row: FeedEventRow): Venue | null {
   return Array.isArray(row.venue) ? row.venue[0] ?? null : row.venue;
 }
 
-export function isFeedVisibleEvent(row: FeedEventRow): boolean {
-  if (!isPublicEvent(row)) return false;
+export function isFeedVisibleEvent(
+  row: FeedEventRow,
+  audience: BotFeedAudience = "kids"
+): boolean {
+  if (audience === "grown-ups") {
+    if (!isGrownUpEvent(row)) return false;
+  } else if (!isPublicEvent(row)) {
+    return false;
+  }
   const venue = venueFromRow(row);
   if (venue && venue.is_active === false) return false;
   return true;
@@ -160,10 +177,18 @@ export function matchesKeyword(row: FeedEventRow, keyword: string): boolean {
   return haystack.includes(keyword.toLowerCase());
 }
 
-export function toPublicFeedEvent(row: FeedEventRow): BotFeedEvent | null {
-  if (!isFeedVisibleEvent(row)) return null;
+export function toPublicFeedEvent(
+  row: FeedEventRow,
+  audience: BotFeedAudience = "kids"
+): BotFeedEvent | null {
+  if (!isFeedVisibleEvent(row, audience)) return null;
   const venue = venueFromRow(row);
-  const eventType = row.event_type === "hours" ? "hours" : "event";
+  const eventType =
+    row.event_type === "hours"
+      ? "hours"
+      : row.event_type === "not_for_kids"
+        ? "not_for_kids"
+        : "event";
 
   return {
     id: row.id,

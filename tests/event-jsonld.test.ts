@@ -100,4 +100,13 @@ describe("event JSON-LD", () => {
     expect(crumbs["@type"]).toBe("BreadcrumbList");
     expect(crumbs.itemListElement).toHaveLength(3);
   });
+
+  it("points grown-up events at the grown-ups URL and breadcrumb", () => {
+    const adult = { ...event, event_type: "not_for_kids" as const, name: "Trivia Night" };
+    const jsonLd = buildEventJsonLd(adult);
+    expect(jsonLd.url).toBe("https://cool-kids.io/grown-ups/trivia-night-aaaaaaaa");
+    const crumbs = buildBreadcrumbJsonLd(adult);
+    expect(JSON.stringify(crumbs)).toContain("/grown-ups");
+    expect(JSON.stringify(crumbs)).not.toContain("/events");
+  });
 });
