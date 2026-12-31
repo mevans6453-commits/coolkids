@@ -14,6 +14,40 @@ describe("grown-up visibility", () => {
     expect(isGrownUpEvent(adult)).toBe(true);
   });
 
+  it("shows concerts on both the kids calendar and Cool Parents", () => {
+    const concert = {
+      status: "published" as const,
+      event_type: "event" as const,
+      name: "Matchbox Twenty - 30",
+      description: null,
+      categories: ["music", "shows-performances"],
+      not_for_kids_reason: null,
+      age_range_min: null,
+      age_range_max: null,
+    };
+    expect(isPublicEvent(concert)).toBe(true);
+    expect(isGrownUpEvent(concert)).toBe(true);
+  });
+
+  it("keeps toddler music classes and venue hours off Cool Parents", () => {
+    expect(
+      isGrownUpEvent({
+        status: "published",
+        event_type: "event",
+        name: "Toddler Music Class",
+        categories: ["music"],
+      })
+    ).toBe(false);
+    expect(
+      isGrownUpEvent({
+        status: "published",
+        event_type: "hours",
+        name: "On the Border The Ultimate Eagles Tribute",
+        categories: ["music", "shows-performances"],
+      })
+    ).toBe(false);
+  });
+
   it("hides senior adult events from Cool Parents", () => {
     expect(
       isGrownUpEvent({
@@ -53,6 +87,24 @@ describe("grown-up helpers", () => {
         not_for_kids_reason: "Adult tribute concert",
       })
     ).toBe(true);
+    expect(
+      isLiveMusicEvent({
+        name: "Kings of Leon",
+        description: null,
+        categories: ["music"],
+        not_for_kids_reason: null,
+        event_type: "event",
+      })
+    ).toBe(true);
+    expect(
+      isLiveMusicEvent({
+        name: "Saturday Storytime Sing-Along",
+        description: "Songs for toddlers",
+        categories: ["music", "storytime"],
+        not_for_kids_reason: null,
+        event_type: "event",
+      })
+    ).toBe(false);
     expect(
       isLiveMusicEvent({
         name: "Chair Yoga for Seniors",

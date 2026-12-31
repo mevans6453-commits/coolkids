@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
     name: nameParts.join(" — "),
     prodId: "-//Cool Kids//Cool Parents Events//EN",
     events,
+    audience: "grown-ups",
   });
 
   return new Response(body, {

@@ -92,8 +92,8 @@ export default async function GrownUpEventPage({ params }: PageProps) {
     if (row.interaction_type === "attending") attending++;
   }
 
-  const jsonLd = buildEventJsonLd(displayEvent);
-  const breadcrumbs = buildBreadcrumbJsonLd(displayEvent);
+  const jsonLd = buildEventJsonLd(displayEvent, "grown-ups");
+  const breadcrumbs = buildBreadcrumbJsonLd(displayEvent, "grown-ups");
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-10">
@@ -186,7 +186,7 @@ export default async function GrownUpEventPage({ params }: PageProps) {
         >
           Add to Google Calendar
         </a>
-        <ShareButton event={displayEvent} />
+        <ShareButton event={displayEvent} audience="grown-ups" />
         {sourceUrl && (
           <a
             href={sourceUrl}
@@ -207,7 +207,7 @@ export default async function GrownUpEventPage({ params }: PageProps) {
           initialAttendingCount={attending}
           event={displayEvent}
         />
-        <EventActions event={displayEvent} />
+        <EventActions event={displayEvent} audience="grown-ups" />
       </div>
     </div>
   );

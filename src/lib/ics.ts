@@ -1,7 +1,7 @@
 import type { Event } from "@/lib/types";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { addDaysYmdLocal, parseEventClock, toIcsLocalStamp } from "@/lib/event-datetime";
-import { eventPath } from "@/lib/event-slug";
+import { listingEventPath } from "@/lib/event-slug";
 import { SITE_URL, absoluteUrl } from "@/lib/site";
 
 const PRODID = "-//Cool Kids//Family Events//EN";
@@ -11,6 +11,7 @@ export type IcsCalendarOptions = {
   prodId?: string;
   events: Event[];
   now?: Date;
+  audience?: "kids" | "grown-ups";
 };
 
 /** Build a valid RFC 5545 calendar with America/New_York timezone. */
@@ -19,6 +20,7 @@ export function buildIcsCalendar({
   prodId = PRODID,
   events,
   now = new Date(),
+  audience = "kids",
 }: IcsCalendarOptions): string {
   const stamp = toIcsUtcStamp(now);
   const lines = [
@@ -33,7 +35,7 @@ export function buildIcsCalendar({
   ];
 
   for (const event of events) {
-    lines.push(...veventLines(event, stamp));
+    lines.push(...veventLines(event, stamp, audience));
   }
 
   lines.push("END:VCALENDAR");
@@ -44,8 +46,8 @@ export function eventIcsUid(eventId: string): string {
   return `${eventId}@cool-kids.io`;
 }
 
-function veventLines(event: Event, stamp: string): string[] {
-  const url = absoluteUrl(eventPath(event));
+function veventLines(event: Event, stamp: string, audience: "kids" | "grown-ups"): string[] {
+  const url = absoluteUrl(listingEventPath(event, audience === "grown-ups" || event.event_type === "not_for_kids" ? "grown-ups" : "kids"));
   const summary = decodeHtmlEntities(event.name);
   const descriptionParts = [
     event.description ? decodeHtmlEntities(event.description) : null,

@@ -79,7 +79,7 @@ export async function fetchAllPublicEvents(
 }
 
 export async function fetchAllGrownUpEvents(
-  select = "id, name, description, updated_at, start_date, status, event_type, not_for_kids_reason, age_range_min, age_range_max"
+  select = "id, name, description, updated_at, start_date, status, event_type, not_for_kids_reason, age_range_min, age_range_max, categories"
 ): Promise<Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason">>> {
   const rows: Array<Pick<Event, "id" | "name" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason">> = [];
   let from = 0;
@@ -89,7 +89,6 @@ export async function fetchAllGrownUpEvents(
       .from("events")
       .select(select)
       .eq("status", "published")
-      .eq("event_type", "not_for_kids")
       .order("start_date", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
 
@@ -97,9 +96,37 @@ export async function fetchAllGrownUpEvents(
       console.error("[events-query] Failed to page grown-up events:", error.message);
       break;
     }
-    const batch = (data ?? []) as unknown as Array<Pick<Event, "id" | "name" | "description" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason" | "age_range_min" | "age_range_max">>;
+    const batch = (data ?? []) as unknown as Array<Pick<Event, "id" | "name" | "description" | "updated_at" | "start_date" | "status" | "event_type" | "not_for_kids_reason" | "age_range_min" | "age_range_max" | "categories">>;
     rows.push(...batch.filter((event) => isGrownUpEvent(event)));
     if (batch.length < PAGE_SIZE) break;
+    from += PAGE_SIZE;
+  }
+
+  return rows;
+}
+
+export async function fetchUpcomingPublicEvents(today: string): Promise<Event[]> {
+  const rows: Event[] = [];
+  let from = 0;
+
+  while (true) {
+    const { data, error } = await supabase
+      .from("events")
+      .select("*, venue:venues!inner(*)")
+      .eq("status", "published")
+      .eq("venue.is_active", true)
+      .neq("event_type", "not_for_kids")
+      .or(`end_date.gte.${today},and(end_date.is.null,start_date.gte.${today})`)
+      .order("start_date", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1);
+
+    if (error) {
+      console.error("[events-query] Failed to page upcoming public events:", error.message);
+      break;
+    }
+    const batch = ((data ?? []) as Event[]).filter((event) => isPublicEvent(event));
+    rows.push(...batch);
+    if ((data ?? []).length < PAGE_SIZE) break;
     from += PAGE_SIZE;
   }
 
@@ -116,7 +143,6 @@ export async function fetchUpcomingGrownUpEvents(today: string): Promise<Event[]
       .select("*, venue:venues!inner(*)")
       .eq("status", "published")
       .eq("venue.is_active", true)
-      .eq("event_type", "not_for_kids")
       .or(`end_date.gte.${today},and(end_date.is.null,start_date.gte.${today})`)
       .order("start_date", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
@@ -196,7 +222,7 @@ export async function fetchGrownUpCalendarEvents(options: {
       .select("*, venue:venues!inner(*)")
       .eq("status", "published")
       .eq("venue.is_active", true)
-      .eq("event_type", "not_for_kids")
+      .neq("event_type", "hours")
       .lte("start_date", options.endDate)
       .or(`end_date.gte.${options.startDate},and(end_date.is.null,start_date.gte.${options.startDate})`)
       .order("start_date", { ascending: true })

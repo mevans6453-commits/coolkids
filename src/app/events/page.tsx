@@ -9,6 +9,7 @@ import { displayStartTime } from "@/lib/event-quality";
 import { todayInNewYork } from "@/scrapers/timezone";
 import { eventPath, grownUpEventPath } from "@/lib/event-slug";
 import { isGrownUpEvent, isPublicEvent } from "@/lib/event-visibility";
+import { fetchUpcomingPublicEvents } from "@/lib/events-query";
 
 export const metadata = {
   title: "Events - CoolKids",
@@ -38,34 +39,31 @@ export default async function EventsPage({
     }
   }
 
-  // Fetch all upcoming events with venue info
+  // Fetch all upcoming events with venue info. Page past Supabase's 1,000-row cap
+  // so later concerts such as summer amphitheatre shows still appear.
   const today = todayInNewYork();
-  const { data: events, error } = await supabase
-    .from("events")
-    .select("*, venue:venues!inner(*)")
-    .eq("status", "published")
-    .eq("venue.is_active", true)
-    .not("event_type", "eq", "not_for_kids")
-    .or(`end_date.gte.${today},and(end_date.is.null,start_date.gte.${today})`)
-    .order("start_date", { ascending: true });
+  const events = await fetchUpcomingPublicEvents(today);
 
   // Fetch interaction counts (stars + attending only)
-  const displayEvents = (events as Event[] | null)?.filter((e) => isPublicEvent(e)).map((e) => ({
+  const displayEvents = events.map((e) => ({
     ...e,
     start_time: displayStartTime(e.start_time, e.name, e.description),
-  })) ?? [];
+  }));
   const eventIds = displayEvents.map((e) => e.id);
-  const { data: interactions } = eventIds.length > 0
-    ? await supabase
-        .from("user_event_interactions")
-        .select("event_id, interaction_type")
-        .in("event_id", eventIds)
-        .in("interaction_type", ["star", "attending"])
-    : { data: [] };
+  const interactions: Array<{ event_id: string; interaction_type: string }> = [];
+  for (let i = 0; i < eventIds.length; i += 200) {
+    const chunk = eventIds.slice(i, i + 200);
+    const { data } = await supabase
+      .from("user_event_interactions")
+      .select("event_id, interaction_type")
+      .in("event_id", chunk)
+      .in("interaction_type", ["star", "attending"]);
+    interactions.push(...(data ?? []));
+  }
 
   // Aggregate counts per event
   const counts: Record<string, { stars: number; attending: number }> = {};
-  for (const i of interactions ?? []) {
+  for (const i of interactions) {
     if (!counts[i.event_id]) counts[i.event_id] = { stars: 0, attending: 0 };
     if (i.interaction_type === "star") counts[i.event_id].stars++;
     if (i.interaction_type === "attending") counts[i.event_id].attending++;
@@ -81,16 +79,7 @@ export default async function EventsPage({
         <CalendarSubscribe />
       </div>
 
-      {error && (
-        <div className="mt-6 rounded-lg bg-red-50 p-4 text-red-700">
-          <p className="font-medium">Could not load events</p>
-          <p className="mt-1 text-sm">
-            The database may not be set up yet. Check the README for setup instructions.
-          </p>
-        </div>
-      )}
-
-      {!error && displayEvents.length === 0 && (
+      {displayEvents.length === 0 && (
         <div className="mt-10 rounded-lg border-2 border-dashed border-gray-300 p-12 text-center">
           <Calendar className="mx-auto h-12 w-12 text-gray-400" />
           <h3 className="mt-4 text-lg font-medium text-gray-900">No events yet</h3>

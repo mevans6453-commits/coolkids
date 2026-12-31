@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Event } from "@/lib/types";
 import { MapPin, ExternalLink } from "lucide-react";
-import { eventPath } from "@/lib/event-slug";
+import { listingEventPath } from "@/lib/event-slug";
 import { formatDateRange } from "@/lib/event-utils";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { getCategoryBadgeClasses, getCategoryShortLabel } from "@/lib/category-colors";
@@ -14,6 +14,7 @@ type Props = {
   attendingCount: number;
   onHide?: (eventId: string) => void;
   view?: "grid" | "list";
+  audience?: "kids" | "grown-ups";
 };
 
 /** Detect if an event should show a Featured or Seasonal badge */
@@ -41,9 +42,10 @@ function getScaleBadge(event: Event): { label: string; classes: string } | null 
   return null;
 }
 
-export default function EventCard({ event, starCount, attendingCount, onHide, view = "grid" }: Props) {
+export default function EventCard({ event, starCount, attendingCount, onHide, view = "grid", audience = "kids" }: Props) {
   const scaleBadge = getScaleBadge(event);
   const moreInfoUrl = event.source_url || event.venue?.website;
+  const detailPath = listingEventPath(event, audience);
 
   if (view === "list") {
     const rawDesc = event.description ? decodeHtmlEntities(event.description) : null;
@@ -69,7 +71,7 @@ export default function EventCard({ event, starCount, attendingCount, onHide, vi
             {/* Name + badges */}
             <div className="flex flex-wrap items-baseline gap-1.5">
               <h3 className="text-base font-semibold text-gray-900">
-                <Link href={eventPath(event)} className="hover:text-[var(--primary)]">
+                <Link href={detailPath} className="hover:text-[var(--primary)]">
                   {decodeHtmlEntities(event.name)}
                 </Link>
               </h3>
@@ -132,14 +134,14 @@ export default function EventCard({ event, starCount, attendingCount, onHide, vi
             {/* Interaction buttons — mobile */}
             <div className="mt-2 flex items-center gap-2 sm:hidden">
               <InteractionButtons eventId={event.id} initialStarCount={starCount} initialAttendingCount={attendingCount} event={event} />
-              <EventActions event={event} onHide={onHide} />
+              <EventActions event={event} onHide={onHide} audience={audience} />
             </div>
           </div>
 
           {/* Actions column — desktop only */}
           <div className="hidden flex-shrink-0 items-center gap-1 sm:flex">
             <InteractionButtons eventId={event.id} initialStarCount={starCount} initialAttendingCount={attendingCount} event={event} />
-            <EventActions event={event} onHide={onHide} />
+            <EventActions event={event} onHide={onHide} audience={audience} />
           </div>
         </div>
       </div>
@@ -165,12 +167,12 @@ export default function EventCard({ event, starCount, attendingCount, onHide, vi
             <span className="rounded-full bg-green-50 px-2.5 py-0.5 text-xs font-medium text-green-600 border border-green-100">Free</span>
           )}
         </div>
-        <EventActions event={event} onHide={onHide} />
+        <EventActions event={event} onHide={onHide} audience={audience} />
       </div>
 
       <div className="flex flex-1 flex-col px-5 pb-5 pt-3">
         <h3 className="text-lg font-semibold text-gray-900">
-          <Link href={eventPath(event)} className="hover:text-[var(--primary)]">
+          <Link href={detailPath} className="hover:text-[var(--primary)]">
             {decodeHtmlEntities(event.name)}
           </Link>
         </h3>
@@ -217,7 +219,7 @@ export default function EventCard({ event, starCount, attendingCount, onHide, vi
       <div className="flex items-center gap-2 border-t border-gray-100 px-5 py-3">
         <InteractionButtons eventId={event.id} initialStarCount={starCount} initialAttendingCount={attendingCount} event={event} />
         <div className="ml-auto">
-          <EventActions event={event} onHide={onHide} />
+          <EventActions event={event} onHide={onHide} audience={audience} />
         </div>
       </div>
     </div>

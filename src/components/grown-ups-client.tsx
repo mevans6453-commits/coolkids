@@ -185,6 +185,7 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
                     starCount={interactionCounts[event.id]?.stars ?? 0}
                     attendingCount={interactionCounts[event.id]?.attending ?? 0}
                     view="list"
+                    audience="grown-ups"
                   />
                 ))}
               </div>
@@ -200,6 +201,7 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
               starCount={interactionCounts[event.id]?.stars ?? 0}
               attendingCount={interactionCounts[event.id]?.attending ?? 0}
               view="list"
+              audience="grown-ups"
             />
           ))}
         </div>

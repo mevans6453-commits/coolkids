@@ -28,16 +28,19 @@ export default async function GrownUpsPage() {
     start_time: displayStartTime(event.start_time, event.name, event.description),
   }));
   const eventIds = displayEvents.map((event) => event.id);
-  const { data: interactions } = eventIds.length > 0
-    ? await supabase
-        .from("user_event_interactions")
-        .select("event_id, interaction_type")
-        .in("event_id", eventIds)
-        .in("interaction_type", ["star", "attending"])
-    : { data: [] };
+  const interactions: Array<{ event_id: string; interaction_type: string }> = [];
+  for (let i = 0; i < eventIds.length; i += 200) {
+    const chunk = eventIds.slice(i, i + 200);
+    const { data } = await supabase
+      .from("user_event_interactions")
+      .select("event_id, interaction_type")
+      .in("event_id", chunk)
+      .in("interaction_type", ["star", "attending"]);
+    interactions.push(...(data ?? []));
+  }
 
   const counts: Record<string, { stars: number; attending: number }> = {};
-  for (const row of interactions ?? []) {
+  for (const row of interactions) {
     if (!counts[row.event_id]) counts[row.event_id] = { stars: 0, attending: 0 };
     if (row.interaction_type === "star") counts[row.event_id].stars++;
     if (row.interaction_type === "attending") counts[row.event_id].attending++;

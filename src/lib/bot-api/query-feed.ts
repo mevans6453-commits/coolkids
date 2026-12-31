@@ -42,9 +42,7 @@ export async function loadPublicFeedEvents(
       .order("start_date", { ascending: true })
       .range(from, from + PAGE_SIZE - 1);
 
-    if (filters.audience === "grown-ups") {
-      query = query.eq("event_type", "not_for_kids");
-    } else {
+    if (filters.audience !== "grown-ups") {
       query = query.neq("event_type", "not_for_kids");
     }
     if (filters.to) {

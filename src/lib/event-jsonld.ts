@@ -1,20 +1,24 @@
 import type { Event } from "@/lib/types";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { toNewYorkIso } from "@/lib/event-datetime";
-import { eventPath } from "@/lib/event-slug";
+import { listingEventPath } from "@/lib/event-slug";
 import { SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site";
 
 type JsonLd = Record<string, unknown>;
 
-export function buildEventJsonLd(event: Event): JsonLd {
+export function buildEventJsonLd(
+  event: Event,
+  audience: "kids" | "grown-ups" = event.event_type === "not_for_kids" ? "grown-ups" : "kids"
+): JsonLd {
   const name = decodeHtmlEntities(event.name);
-  const grownUp = event.event_type === "not_for_kids";
+  const grownUp = audience === "grown-ups";
   const description = event.description
     ? decodeHtmlEntities(event.description)
     : grownUp
       ? `${name}${event.venue ? ` at ${event.venue.name}` : ""} — a Cool Parents event listed on Cool Kids.`
       : `${name}${event.venue ? ` at ${event.venue.name}` : ""} — a family event listed on Cool Kids.`;
-  const url = absoluteUrl(eventPath(event));
+  const path = listingEventPath(event, audience);
+  const url = absoluteUrl(path);
   const startDate = toNewYorkIso(event.start_date, event.start_time);
   const endDate = event.end_date || event.end_time
     ? toNewYorkIso(event.end_date || event.start_date, event.end_time || event.start_time)
@@ -43,7 +47,7 @@ export function buildEventJsonLd(event: Event): JsonLd {
   if (event.image_url) {
     jsonLd.image = event.image_url;
   } else {
-    jsonLd.image = absoluteUrl(`${eventPath(event)}/opengraph-image`);
+    jsonLd.image = absoluteUrl(`${path}/opengraph-image`);
   }
 
   if (event.venue) {
@@ -67,14 +71,17 @@ export function buildEventJsonLd(event: Event): JsonLd {
   return jsonLd;
 }
 
-export function buildBreadcrumbJsonLd(event: Event): JsonLd {
-  const grownUp = event.event_type === "not_for_kids";
+export function buildBreadcrumbJsonLd(
+  event: Event,
+  audience: "kids" | "grown-ups" = event.event_type === "not_for_kids" ? "grown-ups" : "kids"
+): JsonLd {
+  const grownUp = audience === "grown-ups";
   const items = [
     { name: "Home", path: "/" },
     grownUp
       ? { name: "Cool Parents", path: "/grown-ups" }
       : { name: "Events", path: "/events" },
-    { name: decodeHtmlEntities(event.name), path: eventPath(event) },
+    { name: decodeHtmlEntities(event.name), path: listingEventPath(event, audience) },
   ];
 
   return {
