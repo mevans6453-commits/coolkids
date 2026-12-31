@@ -22,6 +22,7 @@ const MAX_OUTPUT_TOKENS = 1200;
 let runBudget: LlmRunBudget | null = null;
 let monthlyLoaded = false;
 let runStats = emptyRunStats();
+let llmQueue: Promise<void> = Promise.resolve();
 
 export const llmFallbackStrategy: ScrapeStrategy = {
   name: "llm-fallback",
@@ -29,6 +30,19 @@ export const llmFallbackStrategy: ScrapeStrategy = {
   canAttempt: () => canUseLlmFallback(),
 
   async scrape(config, context): Promise<StrategyResult> {
+    const run = llmQueue.then(() => scrapeWithLlm(config, context));
+    llmQueue = run.then(
+      () => undefined,
+      () => undefined
+    );
+    return run;
+  },
+};
+
+async function scrapeWithLlm(
+  config: VenueConfig,
+  context?: Parameters<ScrapeStrategy["scrape"]>[1]
+): Promise<StrategyResult> {
     const backend = selectLlmBackend();
     if (!backend || !canUseLlmFallback()) {
       return { events: [], error: null };
@@ -123,8 +137,7 @@ export const llmFallbackStrategy: ScrapeStrategy = {
       console.log(`[LLM] ${config.venue_name}: error ${message}`);
       return { events: [], error: message };
     }
-  },
-};
+}
 
 export function resetLlmRunBudget(): void {
   runBudget = null;
@@ -171,7 +184,7 @@ function skip(venueName: string, backend: LlmBackend, reason: string): StrategyR
 
 function buildPrompt(venueName: string, pageUrl: string, text: string): string {
   return [
-    "Extract upcoming family or community events from venue page text. Return JSON only: {\"events\":[{\"name\":\"\",\"start_date\":\"YYYY-MM-DD\",\"end_date\":null,\"start_time\":null,\"end_time\":null,\"cost\":null,\"description\":null,\"source_url\":null}]}. Use America/New_York calendar dates. Skip hours, closures, and navigation labels. If there are no events, return {\"events\":[]}.",
+    "Extract family or community events from venue page text, including events from the last 60 days and upcoming events. Return JSON only: {\"events\":[{\"name\":\"\",\"start_date\":\"YYYY-MM-DD\",\"end_date\":null,\"start_time\":null,\"end_time\":null,\"cost\":null,\"description\":null,\"source_url\":null}]}. Use America/New_York calendar dates. If a date has no year, use the year printed on the page. Skip hours, closures, and navigation labels. If there are no events, return {\"events\":[]}.",
     "",
     `Venue: ${venueName}`,
     `URL: ${pageUrl}`,
@@ -207,7 +220,7 @@ async function callAnthropic(input: {
       max_tokens: MAX_OUTPUT_TOKENS,
       thinking: { type: "disabled" },
       system:
-        "Extract upcoming family or community events from venue page text. Return JSON only: {\"events\":[{\"name\":\"\",\"start_date\":\"YYYY-MM-DD\",\"end_date\":null,\"start_time\":null,\"end_time\":null,\"cost\":null,\"description\":null,\"source_url\":null}]}. Use America/New_York calendar dates. Skip hours, closures, and navigation labels. If there are no events, return {\"events\":[]}.",
+        "Extract family or community events from venue page text, including events from the last 60 days and upcoming events. Return JSON only: {\"events\":[{\"name\":\"\",\"start_date\":\"YYYY-MM-DD\",\"end_date\":null,\"start_time\":null,\"end_time\":null,\"cost\":null,\"description\":null,\"source_url\":null}]}. Use America/New_York calendar dates. If a date has no year, use the year printed on the page. Skip hours, closures, and navigation labels. If there are no events, return {\"events\":[]}.",
       messages: [
         {
           role: "user",

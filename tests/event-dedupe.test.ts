@@ -10,7 +10,7 @@ describe("cross-venue event dedupe", () => {
     expect(normalizeEventTitle("  Storytime:  Toddlers! ")).toBe("storytime toddlers");
   });
 
-  it("skips the same normalized title and date from another venue", () => {
+  it("keeps the same title and date when it belongs to a different venue", () => {
     const index = new EventDedupeIndex();
     index.add({
       name: "Family Storytime",
@@ -28,7 +28,7 @@ describe("cross-venue event dedupe", () => {
       },
       "hickory-flat"
     );
-    expect(duplicate.duplicate).toBe(true);
+    expect(duplicate.duplicate).toBe(false);
   });
 
   it("does not skip the same title and date when both times exist and differ", () => {
@@ -52,7 +52,7 @@ describe("cross-venue event dedupe", () => {
     expect(decision.duplicate).toBe(false);
   });
 
-  it("skips a matching source URL from another venue", () => {
+  it("keeps a matching source URL when it belongs to a different venue", () => {
     const index = new EventDedupeIndex();
     index.add({
       name: "First Friday Concert",
@@ -70,7 +70,7 @@ describe("cross-venue event dedupe", () => {
       },
       "canton-first-friday"
     );
-    expect(decision.duplicate).toBe(true);
+    expect(decision.duplicate).toBe(false);
   });
 
   it("does not treat the same venue's existing row as a cross-venue duplicate", () => {
@@ -92,7 +92,7 @@ describe("cross-venue event dedupe", () => {
     expect(decision.duplicate).toBe(false);
   });
 
-  it("skips near-duplicate titles when dates overlap", () => {
+  it("does not skip near-duplicate titles from another venue", () => {
     const index = new EventDedupeIndex();
     index.add({
       name: "Festival of Trees",
@@ -110,12 +110,15 @@ describe("cross-venue event dedupe", () => {
       },
       "museum"
     );
-    expect(trees.duplicate).toBe(true);
+    expect(trees.duplicate).toBe(false);
+  });
 
+  it("skips near-duplicate titles on the same venue", () => {
+    const index = new EventDedupeIndex();
     index.add({
       name: "Teen Puppet Guild",
       start_date: "2027-01-09",
-      venue_id: "puppetry",
+      venue_id: "library",
     });
     const session = index.findDuplicate(
       {

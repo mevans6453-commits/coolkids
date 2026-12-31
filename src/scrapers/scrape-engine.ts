@@ -18,12 +18,12 @@ import {
   notForKidsReason,
   prepareEventForSave,
 } from "@/lib/event-quality";
-import { createServiceClient } from "@/lib/supabase/service";
+import { createReadClient, createServiceClient } from "@/lib/supabase/service";
 import { createVenueFetchContext, type VenueFetchContext } from "./fetch-context";
 import { mergeVenueConfigs, venueMatchesQuery, type DbVenueRow } from "./venue-configs";
-import { closePlaywrightBrowser } from "./strategies/playwright-strategy";
+import { closePlaywrightBrowser, renderVenuePageHtml } from "./strategies/playwright-strategy";
 import { getLlmRunSummary, resetLlmRunBudget } from "./strategies/llm-fallback-strategy";
-import { venueTimeoutMs } from "./runtime-env";
+import { canUsePlaywright, venueTimeoutMs } from "./runtime-env";
 import { EventDedupeIndex, formatSampleEvent, type DedupeEvent } from "./event-dedupe";
 
 // High sanity cap so libraries/festivals can publish many events on one day,
@@ -35,8 +35,11 @@ let _supabase: any = null;
 function getSupabase() {
   if (!_supabase) {
     // Service role is required for scraper writes after RLS is tightened.
-    // Set SUPABASE_SERVICE_ROLE_KEY in Vercel (server-only).
-    _supabase = createServiceClient();
+    // Dry runs can fall back to the public read key.
+    _supabase =
+      process.env.COOLKIDS_SCRAPE_DRY_RUN === "1" && !process.env.SUPABASE_SERVICE_ROLE_KEY
+        ? createReadClient()
+        : createServiceClient();
   }
   return _supabase;
 }
@@ -76,6 +79,7 @@ export type ScrapeRunSummary = {
   events_saved: number;
   dup_skipped: number;
   results: VenueScrapeResult[];
+  needs_review: { venue_id: string; venue_name: string; consecutive_empty_runs: number }[];
 };
 
 export type ScrapeAllOptions = {
@@ -102,15 +106,15 @@ export async function runScrapeAll(
   options: ScrapeAllOptions = {}
 ): Promise<ScrapeRunSummary> {
   const startedAt = new Date().toISOString();
+  const dryRun = Boolean(options.dryRun);
+  const detect = options.forceDetect ?? forceDetect;
+  if (dryRun) process.env.COOLKIDS_SCRAPE_DRY_RUN = "1";
   const configs = await buildVenueConfigs({
     venueIds: options.venueIds ?? venueIds,
     county: options.county,
     excludeCounty: options.excludeCounty,
     venueQuery: options.venueQuery,
   });
-  const dryRun = Boolean(options.dryRun);
-  const detect = options.forceDetect ?? forceDetect;
-  if (dryRun) process.env.COOLKIDS_SCRAPE_DRY_RUN = "1";
   resetLlmRunBudget();
 
   console.log(`\n=== Starting multi-strategy scrape: ${configs.length} venues ===\n`);
@@ -122,9 +126,11 @@ export async function runScrapeAll(
   let successful = 0;
   let failed = 0;
   const dedupeIndex = await loadExistingEventIndex();
+  const concurrency = scrapeConcurrency();
+  const needsReview: { venue_id: string; venue_name: string; consecutive_empty_runs: number }[] = [];
 
   try {
-    for (const config of configs) {
+    await mapPool(configs, concurrency, async (config) => {
       const result = await scrapeVenue(config, detect, dryRun, dedupeIndex);
       results.push(result);
 
@@ -137,9 +143,17 @@ export async function runScrapeAll(
       }
       totalDupSkipped += result.dup_skipped;
 
-      // Polite delay between venues
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-    }
+      if (!dryRun) {
+        const health = await updateVenueScrapeHealth(result);
+        if (health?.needs_review) {
+          needsReview.push({
+            venue_id: result.venue_id,
+            venue_name: result.venue_name,
+            consecutive_empty_runs: health.consecutive_empty_runs,
+          });
+        }
+      }
+    });
   } finally {
     await closePlaywrightBrowser();
     if (dryRun) delete process.env.COOLKIDS_SCRAPE_DRY_RUN;
@@ -151,6 +165,12 @@ export async function runScrapeAll(
   console.log(`\n=== Multi-strategy scrape complete ===`);
   console.log(`  Venues: ${successful} with events, ${failed} empty/failed`);
   console.log(`  Events: ${totalEventsFound} found, ${totalEventsSaved} saved, ${totalDupSkipped} dup_skipped`);
+  if (needsReview.length > 0) {
+    console.log(`  Needs review (${needsReview.length} venues with 3+ empty runs):`);
+    for (const venue of needsReview) {
+      console.log(`    - ${venue.venue_name} (${venue.consecutive_empty_runs} empty runs)`);
+    }
+  }
   if (llmSummary.calls > 0 || llmSummary.failures > 0 || llmSummary.skips > 0) {
     console.log(
       `  LLM fallback: backend=${llmSummary.backend || "none"} calls=${llmSummary.calls} successes=${llmSummary.successes} failures=${llmSummary.failures} skips=${llmSummary.skips} events=${llmSummary.events} estimated $${llmSummary.estimatedSpendUsd.toFixed(4)}`
@@ -168,6 +188,7 @@ export async function runScrapeAll(
     events_saved: totalEventsSaved,
     dup_skipped: totalDupSkipped,
     results,
+    needs_review: needsReview,
   };
 }
 
@@ -185,6 +206,7 @@ async function scrapeVenue(
   const timeoutMs = venueTimeoutMs();
 
   try {
+    await ensureVenuePage(context);
     return await withTimeout(
       scrapeVenueInner(config, forceDetect, dryRun, context, dedupeIndex),
       timeoutMs,
@@ -236,7 +258,11 @@ async function scrapeVenueInner(
       const startMs = Date.now();
       try {
         const result = await withRetry(
-          () => withTimeout(preferred.scrape(config, context), 30000, `${preferred.name} strategy`),
+          () => withTimeout(
+            preferred.scrape(config, context),
+            preferred.name === "html" || preferred.name === "playwright" ? 60000 : 30000,
+            `${preferred.name} strategy`
+          ),
           preferred.name
         );
         const durationMs = Date.now() - startMs;
@@ -299,6 +325,7 @@ async function scrapeVenueInner(
       // Chromium needs more time (JS rendering)
       const timeout =
         strategy.name === "playwright" ? 60000 :
+        strategy.name === "html" ? 60000 :
         strategy.name === "llm-fallback" ? 100000 :
         strategy.name === "apify-chromium" ? 120000 :
         30000;
@@ -331,9 +358,17 @@ async function scrapeVenueInner(
         if (runId) attemptRunIds.set(strategy.name, runId);
 
         if (validCount > 0) {
-          winningStrategy = strategy.name;
-          winningEvents = result.events;
-          break; // Found a winner with events that will survive validation
+          const currentValid = winningEvents.length
+            ? validateScrapedEvents(winningEvents, config.venue_name).valid.length
+            : 0;
+          if (validCount >= currentValid) {
+            winningStrategy = strategy.name;
+            winningEvents = result.events;
+          }
+          // RSS often returns a thin sitewide feed. Keep going so HTML can
+          // replace it when the venue page lists more real events.
+          if (strategy.name !== "rss") break;
+          console.log(`[Engine]   RSS found ${validCount} valid events — still checking later strategies for a fuller list`);
         } else if (eventsFound > 0) {
           console.log(`[Engine]   ${strategy.name} found ${eventsFound} raw but 0 survived validation — continuing...`);
         }
@@ -441,6 +476,102 @@ async function scrapeVenueInner(
 // -----------------------------------------------
 // Timeout utility
 // -----------------------------------------------
+
+async function ensureVenuePage(context: VenueFetchContext): Promise<void> {
+  const page = await context.getPage();
+  if (page.ok && page.text && !looksBlocked(page.text, page.status)) return;
+
+  const fallbackUrl = blockedVenueFallbackUrl(context.scrapeUrl);
+  if (fallbackUrl) {
+    const fallback = await context.fetchUrl(fallbackUrl);
+    if (fallback.ok && fallback.text && !looksBlocked(fallback.text, fallback.status)) {
+      console.log(`[Engine]   Using alternate events page ${fallbackUrl}`);
+      context.setRenderedPage(fallback.text, fallback.url || fallbackUrl);
+      return;
+    }
+  }
+
+  if (!canUsePlaywright()) return;
+
+  try {
+    const renderUrl = fallbackUrl || context.scrapeUrl;
+    console.log(`[Engine]   Fetch blocked or failed (${page.error || page.status}); rendering ${renderUrl} with Playwright`);
+    const rendered = await renderVenuePageHtml(renderUrl);
+    if (rendered.html && !looksBlocked(rendered.html, 200)) {
+      context.setRenderedPage(rendered.html, rendered.url);
+    }
+  } catch (err) {
+    console.log(`[Engine]   Playwright fallback failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+function blockedVenueFallbackUrl(scrapeUrl: string): string | null {
+  try {
+    const host = new URL(scrapeUrl).hostname.replace(/^www\./, "");
+    const fallbacks: Record<string, string> = {
+      "amerisbankampatl.com": "https://www.livenation.com/venue/KovZpZAFFdlA/ameris-bank-amphitheatre-events",
+    };
+    return fallbacks[host] || null;
+  } catch {
+    return null;
+  }
+}
+
+function looksBlocked(html: string, status: number): boolean {
+  if (status === 403 || status === 429) return true;
+  return /just a moment|security checkpoint|access denied|cf-browser-verification/i.test(html);
+}
+
+function scrapeConcurrency(): number {
+  const parsed = Number(process.env.SCRAPE_CONCURRENCY || "3");
+  return Number.isFinite(parsed) && parsed > 0 ? Math.min(4, Math.floor(parsed)) : 3;
+}
+
+async function mapPool<T>(items: T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (next < items.length) {
+      const index = next;
+      next += 1;
+      await worker(items[index]);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  });
+  await Promise.all(runners);
+}
+
+async function updateVenueScrapeHealth(
+  result: VenueScrapeResult
+): Promise<{ consecutive_empty_runs: number; needs_review: boolean } | null> {
+  try {
+    const { data } = await getSupabase()
+      .from("venue_scrape_health")
+      .select("consecutive_empty_runs")
+      .eq("venue_id", result.venue_id)
+      .maybeSingle();
+
+    const previous = Number(data?.consecutive_empty_runs || 0);
+    const consecutive = result.events_found > 0 ? 0 : previous + 1;
+    const needsReview = consecutive >= 3;
+    const { error } = await getSupabase().from("venue_scrape_health").upsert({
+      venue_id: result.venue_id,
+      consecutive_empty_runs: consecutive,
+      needs_review: needsReview,
+      last_events_found: result.events_found,
+      last_run_at: new Date().toISOString(),
+      last_error: result.error,
+      updated_at: new Date().toISOString(),
+    });
+    if (error) {
+      console.log(`[Engine] Could not update scrape health (${error.message})`);
+      return null;
+    }
+    return { consecutive_empty_runs: consecutive, needs_review: needsReview };
+  } catch (err) {
+    console.log(`[Engine] Scrape health unavailable (${err instanceof Error ? err.message : String(err)})`);
+    return null;
+  }
+}
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;

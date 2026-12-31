@@ -4,8 +4,9 @@
  */
 
 import type { ScrapedEvent } from "./base-scraper";
-import { currentYearInNewYork, formatYmd, todayInNewYork } from "./timezone";
+import { currentYearInNewYork, formatYmd } from "./timezone";
 import { isJunkSaveTitle, normalizeImpliedMidnight, sanitizeEventText } from "@/lib/event-quality";
+import { isRecentlyEndedOrUpcoming, scrapeDateWindow } from "./scrape-window";
 
 // -----------------------------------------------
 // Event heading filter
@@ -27,6 +28,10 @@ export const JUNK_EVENT_TITLES = new Set([
   "get directions",
   "view map",
   "directions",
+  "upcoming dates",
+  "keyboard controls",
+  "date & time",
+  "date and time",
 ]);
 
 export function isJunkEventTitle(name: string): boolean {
@@ -151,7 +156,7 @@ export function extractDate(
     const month = monthNames[shortMatch[2].toLowerCase()];
     const day = parseInt(shortMatch[1]);
     if (month !== undefined && day >= 1 && day <= 31) {
-      return { start_date: formatYmd(currentYear, month, day), end_date: null };
+      return { start_date: inferYearlessDate(currentYear, month, day), end_date: null };
     }
   }
 
@@ -161,15 +166,16 @@ export function extractDate(
     /(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2})(?:st|nd|rd|th)?(?!\s*,?\s*\d{4})/i;
   const mdnyMatch = text.match(monthDayNoYear);
   if (mdnyMatch) {
+    const monthIndex = monthNameToIndex(mdnyMatch[1]);
     return {
-      start_date: formatDateStr(mdnyMatch[1], parseInt(mdnyMatch[2]), currentYear),
+      start_date: inferYearlessDate(currentYear, monthIndex, parseInt(mdnyMatch[2])),
       end_date: null,
     };
   }
 
   // Pattern: "Mar 21" or "Apr 1st" (short month first, then day — reverse of "21 Mar")
   const revShortDateRegex =
-    /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+(\d{1,2})(?:st|nd|rd|th)?/i;
+    /(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?/i;
   const revShortMatch = text.match(revShortDateRegex);
   if (revShortMatch) {
     const monthNames: Record<string, number> = {
@@ -179,7 +185,7 @@ export function extractDate(
     const month = monthNames[revShortMatch[1].toLowerCase()];
     const day = parseInt(revShortMatch[2]);
     if (month !== undefined && day >= 1 && day <= 31) {
-      return { start_date: formatYmd(currentYear, month, day), end_date: null };
+      return { start_date: inferYearlessDate(currentYear, month, day), end_date: null };
     }
   }
 
@@ -190,6 +196,23 @@ export function extractDate(
   }
 
   return null;
+}
+
+function monthNameToIndex(month: string): number {
+  const names = [
+    "january","february","march","april","may","june",
+    "july","august","september","october","november","december",
+  ];
+  return names.indexOf(month.toLowerCase());
+}
+
+/** If a yearless date is older than the lookback window, assume next year. */
+function inferYearlessDate(currentYear: number, monthIndex: number, day: number): string {
+  const candidate = formatYmd(currentYear, monthIndex, day);
+  if (candidate < scrapeDateWindow().start) {
+    return formatYmd(currentYear + 1, monthIndex, day);
+  }
+  return candidate;
 }
 
 // -----------------------------------------------
@@ -474,6 +497,136 @@ export function extractAge(
 }
 
 // -----------------------------------------------
+// Date-title lists and season schedules
+// -----------------------------------------------
+
+const MONTH_NAME =
+  "January|February|March|April|May|June|July|August|September|October|November|December";
+
+/** Year printed on the page, such as "City Events – 2026". */
+export function inferPageYear(text: string, fallbackYear: number): number {
+  const labeled = text.match(
+    /(?:city events|season|calendar|events)\s*[–—:-]\s*(20\d{2})/i
+  );
+  if (labeled) return Number(labeled[1]);
+  const years = [...text.matchAll(/\b(20\d{2})\b/g)].map((match) => Number(match[1]));
+  if (years.includes(fallbackYear)) return fallbackYear;
+  if (years.length > 0) return years[0];
+  return fallbackYear;
+}
+
+/**
+ * Parse lines like "November 11 – Veterans Day Ceremony 11am-12pm"
+ * and "September 12-13 – Art on Main".
+ */
+export function parseDateTitleList(
+  text: string,
+  defaultCategories: string[],
+  year: number
+): ScrapedEvent[] {
+  const events: ScrapedEvent[] = [];
+  const lineRegex = new RegExp(
+    `(${MONTH_NAME})\\s+(\\d{1,2})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s*[-–—:]\\s+([^\\n]+?)(?=(?:${MONTH_NAME})\\s+\\d|$)`,
+    "gi"
+  );
+
+  let match: RegExpExecArray | null;
+  while ((match = lineRegex.exec(text)) !== null) {
+    const startDay = Number(match[2]);
+    const endDay = match[3] ? Number(match[3]) : null;
+    const rest = match[4].trim();
+    const timeInfo = extractTime(rest);
+    const name = rest
+      .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*[-–—to]+\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, "")
+      .replace(/\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+    if (name.length < 5 || isNonEventHeading(name)) continue;
+
+    const start = formatDateStr(match[1], startDay, year);
+    const end = endDay ? formatDateStr(match[1], endDay, year) : null;
+    events.push(buildListedEvent(name, start, end, timeInfo, defaultCategories));
+  }
+
+  return events;
+}
+
+/**
+ * Parse season lines like "March 5, 6, 7 | 12, 13, 14 2027"
+ * using the nearest preceding production title.
+ */
+export function parseSeasonDateLists(
+  text: string,
+  defaultCategories: string[],
+  fallbackYear: number
+): ScrapedEvent[] {
+  const events: ScrapedEvent[] = [];
+  const lines = text.split(/\n+/).map((line) => line.trim()).filter(Boolean);
+  let currentTitle = "";
+
+  const seasonRegex = new RegExp(
+    `^(${MONTH_NAME})\\s+([\\d\\s,|]+?)(?:,?\\s*(20\\d{2}))?$`,
+    "i"
+  );
+
+  for (const line of lines) {
+    const season = line.match(seasonRegex);
+    if (season && currentTitle) {
+      const year = season[3] ? Number(season[3]) : fallbackYear;
+      const days = season[2]
+        .split(/[^\d]+/)
+        .map((part) => Number(part))
+        .filter((day) => day >= 1 && day <= 31);
+      for (const day of days) {
+        events.push(
+          buildListedEvent(currentTitle, formatDateStr(season[1], day, year), null, null, defaultCategories)
+        );
+      }
+      continue;
+    }
+
+    if (
+      line.length >= 5 &&
+      line.length <= 120 &&
+      !isNonEventHeading(line) &&
+      !seasonRegex.test(line) &&
+      !/^(home|shows|tickets|season)/i.test(line)
+    ) {
+      currentTitle = line;
+    }
+  }
+
+  return events;
+}
+
+function buildListedEvent(
+  name: string,
+  start: string,
+  end: string | null,
+  timeInfo: { start_time: string | null; end_time: string | null } | null,
+  defaultCategories: string[]
+): ScrapedEvent {
+  return {
+    name: name.slice(0, 200),
+    description: null,
+    start_date: start,
+    end_date: end,
+    start_time: timeInfo?.start_time || null,
+    end_time: timeInfo?.end_time || null,
+    cost: null,
+    cost_min: null,
+    cost_max: null,
+    is_free: false,
+    pricing_notes: null,
+    ...extractAge(name),
+    event_type: classifyEventType(name, null, start, end),
+    categories: [...defaultCategories],
+    source_url: null,
+    image_url: null,
+  };
+}
+
+// -----------------------------------------------
 // Markdown event parser (used by Apify strategy)
 // -----------------------------------------------
 
@@ -568,9 +721,8 @@ export function parseEventsFromMarkdown(
 function parseWordPressCalendarLinks(
   markdown: string,
   defaultCategories: string[],
-  currentYear: number
+  _currentYear: number
 ): ScrapedEvent[] {
-  const today = todayInNewYork();
   // Match: [Event Name](url?occurrence=YYYY-MM-DD)
   const linkPattern = /\[([^\]]+)\]\((https?:\/\/[^)]*[?&]occurrence=(\d{4}-\d{2}-\d{2})[^)]*)\)/g;
   
@@ -583,8 +735,8 @@ function parseWordPressCalendarLinks(
     const url = match[2];
     const date = match[3];
     
-    // Skip past dates
-    if (date < today) continue;
+    // Keep recently ended dates so a late scrape still records last season.
+    if (!isRecentlyEndedOrUpcoming(date)) continue;
     
     const existing = eventMap.get(name);
     if (existing) {
@@ -648,14 +800,15 @@ export type ValidationResult = {
 
 /**
  * Validate and filter scraped events before saving to the database.
- * Rejects junk, past events, cancellations. Consolidates daily-repeat
+ * Rejects junk, long-past events, cancellations. Consolidates daily-repeat
  * attractions into single "hours" entries with date ranges.
+ * Recently ended events (last 60 days) are kept.
  */
 export function validateScrapedEvents(
   events: ScrapedEvent[],
   venueName: string
 ): ValidationResult {
-  const today = todayInNewYork();
+  const windowStart = scrapeDateWindow().start;
   const valid: ScrapedEvent[] = [];
   const rejected: { event: ScrapedEvent; reason: string }[] = [];
 
@@ -771,9 +924,9 @@ export function validateScrapedEvents(
       continue;
     }
 
-    // 9. Past events
+    // 9. Events that ended more than 60 days ago. Recently ended events stay.
     const endCheck = e.end_date || e.start_date;
-    if (endCheck && endCheck < today) {
+    if (endCheck && endCheck < windowStart) {
       rejected.push({ event: e, reason: `Past event: ends ${endCheck}` });
       continue;
     }

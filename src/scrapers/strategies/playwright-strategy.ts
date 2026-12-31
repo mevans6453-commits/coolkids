@@ -15,12 +15,11 @@ import { discoverFeedsFromHtml } from "../feed-discovery";
 import { parseIcal } from "../ical-parse";
 import { canUsePlaywright } from "../runtime-env";
 import { looksLikeFeedXml, parseRssFeed } from "../rss-parse";
-import { addDaysYmd, todayInNewYork } from "../timezone";
+import { scrapeDateWindow } from "../scrape-window";
 import { parseHtmlForEvents } from "./html-strategy";
 import { parseJsonLdEvents } from "./jsonld-strategy";
 import type { ScrapeStrategy, StrategyResult } from "./types";
 
-const WINDOW_DAYS = 60;
 const MAX_FEED_FETCHES = 3;
 
 type PlaywrightBrowser = {
@@ -36,6 +35,7 @@ type PlaywrightPage = {
 };
 
 let sharedBrowser: PlaywrightBrowser | null = null;
+let browserLaunch: Promise<PlaywrightBrowser> | null = null;
 
 export const playwrightStrategy: ScrapeStrategy = {
   name: "playwright",
@@ -95,6 +95,7 @@ export async function closePlaywrightBrowser(): Promise<void> {
   if (!sharedBrowser) return;
   const browser = sharedBrowser;
   sharedBrowser = null;
+  browserLaunch = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -110,12 +111,16 @@ export async function closePlaywrightBrowser(): Promise<void> {
   }
 }
 
+export async function renderVenuePageHtml(url: string): Promise<{ html: string; url: string }> {
+  return renderVenuePage(url);
+}
+
 async function renderVenuePage(url: string): Promise<{ html: string; url: string }> {
   const browser = await getBrowser();
   const page = await browser.newPage({ userAgent: SCRAPE_USER_AGENT });
   try {
     await page.goto(url, { waitUntil: "domcontentloaded", timeout: 25000 });
-    await new Promise((resolve) => setTimeout(resolve, 2000));
+    await new Promise((resolve) => setTimeout(resolve, 4000));
     const html = await page.content();
     return { html, url: page.url() || url };
   } finally {
@@ -125,12 +130,17 @@ async function renderVenuePage(url: string): Promise<{ html: string; url: string
 
 async function getBrowser(): Promise<PlaywrightBrowser> {
   if (sharedBrowser) return sharedBrowser;
-  const playwright = await import("playwright-core");
-  sharedBrowser = (await playwright.chromium.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
-  })) as unknown as PlaywrightBrowser;
-  return sharedBrowser;
+  if (!browserLaunch) {
+    browserLaunch = (async () => {
+      const playwright = await import("playwright-core");
+      sharedBrowser = (await playwright.chromium.launch({
+        headless: true,
+        args: ["--no-sandbox", "--disable-dev-shm-usage"],
+      })) as unknown as PlaywrightBrowser;
+      return sharedBrowser;
+    })();
+  }
+  return browserLaunch;
 }
 
 async function extractDiscoveredFeeds(
@@ -160,8 +170,7 @@ async function extractDiscoveredFeeds(
 }
 
 function scrapeWindow(): { start: string; end: string } {
-  const start = todayInNewYork();
-  return { start, end: addDaysYmd(start, WINDOW_DAYS) };
+  return scrapeDateWindow();
 }
 
 function isPlaywrightUnavailable(message: string): boolean {

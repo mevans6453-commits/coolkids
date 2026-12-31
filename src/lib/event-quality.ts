@@ -26,6 +26,14 @@ const SHORT_NON_EVENT = new Set([
   "home",
   "news",
   "blog",
+  "upcoming dates",
+  "keyboard controls",
+  "location map",
+  "date & time",
+  "date and time",
+  "what's up next?",
+  "whats up next?",
+  "vendor & sponsorship opportunities",
 ]);
 
 export function sanitizeEventText(value: string | null | undefined): string | null {

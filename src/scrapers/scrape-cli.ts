@@ -65,7 +65,7 @@ export function scrapeCliHelp(): string {
     "",
     "Required environment:",
     "  NEXT_PUBLIC_SUPABASE_URL",
-    "  SUPABASE_SERVICE_ROLE_KEY",
+    "  SUPABASE_SERVICE_ROLE_KEY  Required for live writes; dry-run can use the public anon key",
     "",
     "Optional environment:",
     "  CLAUDE_CODE_OAUTH_TOKEN  Enables the Claude Code CLI Haiku fallback",
