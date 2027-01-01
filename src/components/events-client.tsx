@@ -143,7 +143,7 @@ export default function EventsClient({ events, interactionCounts }: Props) {
   // Filter + sort pipeline
   const filtered = useMemo(() => {
     let result = events.filter((e) => !hiddenIds.has(e.id) && !hiddenVenueIds.has(e.venue_id));
-    const totalAfterHidden = result.length;
+    const totalAfterHidden = mergeConsecutiveEvents(result).length;
 
     // Search filter
     if (searchQuery.trim()) {

@@ -3,6 +3,7 @@ import { listingEventPath } from "@/lib/event-slug";
 import { decodeHtmlEntities } from "@/lib/html-utils";
 import { absoluteUrl } from "@/lib/site";
 import { isGrownUpEvent, isPublicEvent } from "@/lib/event-visibility";
+import { isLiveMusicEvent } from "@/lib/grown-ups";
 import { todayInNewYork } from "@/scrapers/timezone";
 import {
   BOT_FEED_DEFAULT_LIMIT,
@@ -28,6 +29,7 @@ export type BotFeedFilters = {
   free: boolean;
   includeHours: boolean;
   audience: BotFeedAudience;
+  category?: string | null;
   page: number;
   limit: number;
 };
@@ -115,6 +117,7 @@ export function parseBotFeedFilters(
   const keyword = escapeIlike(
     searchParams.get("q") || searchParams.get("keyword") || ""
   ) || null;
+  const category = (searchParams.get("category") || "").trim().toLowerCase() || null;
 
   return {
     ok: true,
@@ -127,10 +130,22 @@ export function parseBotFeedFilters(
       free: freeFlag === true,
       includeHours: hoursFlag !== false,
       audience,
+      category,
       page,
       limit,
     },
   };
+}
+
+export function isConcertCategory(category: string | null): boolean {
+  if (!category) return false;
+  return ["concerts", "concert", "live-music", "live music", "live_music"].includes(category);
+}
+
+export function matchesCategory(row: FeedEventRow, category: string | null): boolean {
+  if (!category) return true;
+  if (isConcertCategory(category)) return isLiveMusicEvent(row);
+  return (row.categories ?? []).some((value) => value.toLowerCase() === category);
 }
 
 export function venueFromRow(row: FeedEventRow): Venue | null {

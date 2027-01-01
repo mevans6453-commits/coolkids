@@ -32,6 +32,7 @@ export function buildOpenApiDocument() {
             { name: "free", in: "query", schema: { type: "boolean" }, description: "If true, only free events." },
             { name: "include_hours", in: "query", schema: { type: "boolean", default: true }, description: "Venue hours are public on the site. Set false to hide them." },
             { name: "audience", in: "query", schema: { type: "string", enum: ["kids", "cool-parents", "grown-ups"], default: "kids" }, description: "Defaults to kids. Set cool-parents or grown-ups to return Cool Parents events, including concerts and live music. Senior and civic events stay hidden." },
+            { name: "category", in: "query", schema: { type: "string" }, description: "Filter by category slug such as music. Use concerts or live-music to return concerts and live-music shows." },
             { name: "page", in: "query", schema: { type: "integer", default: 1 } },
             { name: "limit", in: "query", schema: { type: "integer", default: BOT_FEED_DEFAULT_LIMIT, maximum: BOT_FEED_MAX_LIMIT } },
           ],

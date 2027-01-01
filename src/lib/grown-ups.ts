@@ -68,6 +68,7 @@ export function isLiveMusicEvent(
   event: Pick<Event, "name" | "description" | "categories" | "not_for_kids_reason"> &
     Partial<Pick<Event, "event_type" | "age_range_min" | "age_range_max">>
 ): boolean {
+  if (event.event_type === "hours") return false;
   if (
     isConcertOrLiveMusicEvent({
       name: event.name,

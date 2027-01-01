@@ -10,8 +10,9 @@ import GrownUpsFilters, {
   type GrownUpSort,
   type GrownUpTimeFilter,
 } from "@/components/grown-ups-filters";
-import { mergeConsecutiveEvents } from "@/lib/event-utils";
-import { collapseNearDuplicateEvents, isLiveMusicEvent, uniqueSorted } from "@/lib/grown-ups";
+import { isLiveMusicEvent, uniqueSorted } from "@/lib/grown-ups";
+import { collapseListingEvents, pickWorthItShows } from "@/lib/worth-it";
+import WorthItStrip from "@/components/worth-it-strip";
 
 type Props = {
   events: Event[];
@@ -99,8 +100,14 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
       return a.start_date.localeCompare(b.start_date);
     });
 
-    return collapseNearDuplicateEvents(mergeConsecutiveEvents(result));
+    return collapseListingEvents(result);
   }, [events, searchQuery, timeFilter, costFilter, city, county, liveMusicOnly, sortBy]);
+
+  const collapsedTotal = useMemo(() => collapseListingEvents(events).length, [events]);
+  const worthItPicks = useMemo(
+    () => (liveMusicOnly ? pickWorthItShows(filtered) : []),
+    [liveMusicOnly, filtered]
+  );
 
   const grouped = useMemo(() => {
     if (groupBy === "none") return null;
@@ -137,9 +144,11 @@ export default function GrownUpsClient({ events, interactionCounts }: Props) {
         counties={counties}
         showLiveMusic={showLiveMusic}
         resultCount={filtered.length}
-        totalCount={events.length}
+        totalCount={collapsedTotal}
         onClearFilters={clearFilters}
       />
+
+      {liveMusicOnly && <WorthItStrip picks={worthItPicks} />}
 
       <div className="relative mt-4">
         <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
