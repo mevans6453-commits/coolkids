@@ -127,4 +127,52 @@ describe("worth-it scoring", () => {
     expect(picks).toHaveLength(1);
     expect(picks[0].reason).toMatch(/80s|tribute|Small room/i);
   });
+
+  it("drops shows that already ended and reserves slots for big-name arena shows", () => {
+    const picks = pickWorthItShows(
+      [
+        show({
+          id: "11111111-1111-1111-1111-111111111111",
+          name: "Last Night Tribute",
+          venueName: "MadLife Stage & Studios",
+          start_date: "2026-12-31",
+        }),
+        show({
+          id: "22222222-2222-2222-2222-222222222222",
+          name: "Soon 80s Rock Night",
+          venueName: "MadLife Stage & Studios",
+          start_date: "2027-01-07",
+        }),
+        show({
+          id: "33333333-3333-3333-3333-333333333333",
+          name: "Bon Jovi",
+          venueName: "Truist Park",
+          start_date: "2027-07-24",
+          pricing_notes: "General sale begins Friday, January 29, 2027.",
+          description: "Arena concert",
+        }),
+        show({
+          id: "44444444-4444-4444-4444-444444444444",
+          name: "Matchbox Twenty - 30",
+          venueName: "Ameris Bank Amphitheatre",
+          start_date: "2027-06-25",
+        }),
+        show({
+          id: "55555555-5555-5555-5555-555555555555",
+          name: "Kings of Leon",
+          venueName: "Ameris Bank Amphitheatre",
+          start_date: "2027-09-30",
+        }),
+      ],
+      "2027-01-01",
+      10
+    );
+
+    expect(picks.map((pick) => pick.event.name)).not.toContain("Last Night Tribute");
+    expect(picks.map((pick) => pick.event.name)).toEqual(
+      expect.arrayContaining(["Bon Jovi", "Matchbox Twenty - 30", "Kings of Leon"])
+    );
+    expect(picks.filter((pick) => ["Bon Jovi", "Matchbox Twenty - 30", "Kings of Leon"].includes(pick.event.name))).toHaveLength(3);
+    expect(picks.find((pick) => pick.event.name === "Bon Jovi")?.reason).toBe("On sale");
+  });
 });

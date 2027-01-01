@@ -6,6 +6,8 @@
 
 export const WORTH_IT_STRIP_SIZE = 10;
 export const WORTH_IT_MAX_PER_VENUE = 3;
+export const WORTH_IT_RESERVED_BIG_SHOW_SLOTS = 3;
+export const WORTH_IT_SALE_WINDOW_DAYS = 30;
 
 export const WORTH_IT_WEIGHTS = {
   genreMatch: 50,
@@ -15,7 +17,7 @@ export const WORTH_IT_WEIGHTS = {
   arenaOrStadium: 8,
   soonerPerWeek: 6,
   closerPerTenMiles: 5,
-  presaleOrOnSale: 14,
+  presaleOrOnSale: 80,
 };
 
 export const WORTH_IT_HOME_ZIP = "30115";
@@ -76,7 +78,7 @@ export const WORTH_IT_SMALL_ROOMS = [
   "the stout brothers",
 ];
 
-export const WORTH_IT_FEATURED_ARTISTS = [
+export const WORTH_IT_HEADLINE_ARTISTS = [
   "bon jovi",
   "morgan wallen",
   "zach bryan",
@@ -86,6 +88,10 @@ export const WORTH_IT_FEATURED_ARTISTS = [
   "matchbox 20",
   "kings of leon",
   "foo fighters",
+];
+
+export const WORTH_IT_FEATURED_ARTISTS = [
+  ...WORTH_IT_HEADLINE_ARTISTS,
   "corey smith",
   "jason aldean",
   "luke combs",
@@ -110,7 +116,17 @@ export const WORTH_IT_ARENA_PATTERNS = [
   /\bgas south\b/i,
   /\bstate farm arena\b/i,
   /\bmercedes-benz\b/i,
+  /\btruist park\b/i,
+  /\bsanford stadium\b/i,
 ];
+
+/**
+ * Optional sale dates when the listing text does not include them.
+ * Keys can be an event id, or "name|venue".
+ */
+export const WORTH_IT_SALE_DATES: Record<string, { presale?: string; onSale?: string }> = {
+  "bon jovi|truist park": { onSale: "2027-01-29" },
+};
 
 export const WORTH_IT_PRESALE_PATTERNS = [
   /\bpresale\b/i,
