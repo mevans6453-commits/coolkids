@@ -41,6 +41,7 @@ Filters:
 - free=true: only free events
 - include_hours=false: hide venue hours
 - audience=cool-parents or audience=grown-ups: return Cool Parents events instead of family events (default is kids). Concerts and live music appear in both feeds. Senior and civic events stay hidden.
+- category: category slug such as music. Use category=concerts or category=live-music for concerts and live-music shows.
 - page, limit: pagination (default 25, max 50)
 
 Example:

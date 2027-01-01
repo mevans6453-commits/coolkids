@@ -94,6 +94,9 @@ describe("bot feed filters", () => {
     if (!parsed.ok) return;
     expect(parsed.filters.audience).toBe("grown-ups");
     expect(parseBotFeedFilters(new URLSearchParams("audience=all"), "2026-12-30").ok).toBe(false);
+    const category = parseBotFeedFilters(new URLSearchParams("audience=cool-parents&category=concerts"), "2026-12-30");
+    expect(category.ok).toBe(true);
+    if (category.ok) expect(category.filters.category).toBe("concerts");
     const coolParents = parseBotFeedFilters(new URLSearchParams("audience=cool-parents"), "2026-12-30");
     expect(coolParents.ok).toBe(true);
     if (coolParents.ok) expect(coolParents.filters.audience).toBe("grown-ups");
@@ -248,6 +251,67 @@ describe("bot feed public payload", () => {
     expect(grownUpPayload.events).toHaveLength(1);
     expect(grownUpPayload.events[0].name).toBe("Matchbox Twenty - 30");
     expect(grownUpPayload.events[0].url).toBe("https://cool-kids.io/grown-ups/matchbox-twenty-30-eeeeeeee");
+  });
+
+  it("honors category=music and category=concerts on the Cool Parents feed", () => {
+    const concert = sampleEvent({
+      id: "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee",
+      name: "Matchbox Twenty - 30",
+      event_type: "event",
+      categories: ["music", "shows-performances"],
+      not_for_kids_reason: null,
+      description: "Arena concert",
+    });
+    const trivia = sampleEvent({
+      id: "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      name: "Trivia Night",
+      event_type: "not_for_kids",
+      categories: ["food"],
+      not_for_kids_reason: "trivia",
+    });
+    const unfiltered = buildFeedPayload([concert, trivia], {
+      from: "2026-12-30",
+      to: null,
+      city: null,
+      venue: null,
+      keyword: null,
+      free: false,
+      includeHours: true,
+      audience: "grown-ups",
+      page: 1,
+      limit: 25,
+    });
+    const music = buildFeedPayload([concert, trivia], {
+      from: "2026-12-30",
+      to: null,
+      city: null,
+      venue: null,
+      keyword: null,
+      free: false,
+      includeHours: true,
+      audience: "grown-ups",
+      category: "music",
+      page: 1,
+      limit: 25,
+    });
+    const concerts = buildFeedPayload([concert, trivia], {
+      from: "2026-12-30",
+      to: null,
+      city: null,
+      venue: null,
+      keyword: null,
+      free: false,
+      includeHours: true,
+      audience: "grown-ups",
+      category: "concerts",
+      page: 1,
+      limit: 25,
+    });
+
+    expect(unfiltered.pagination.total).toBe(2);
+    expect(music.pagination.total).toBe(1);
+    expect(concerts.pagination.total).toBe(1);
+    expect(concerts.events[0].name).toBe("Matchbox Twenty - 30");
   });
 
   it("paginates and can keep only free keyword matches", () => {

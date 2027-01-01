@@ -4,6 +4,7 @@ import { PUBLIC_EVENT_SELECT } from "./constants";
 import {
   eventOverlapsRange,
   isFeedVisibleEvent,
+  matchesCategory,
   matchesKeyword,
   paginateItems,
   toPublicFeedEvent,
@@ -84,6 +85,7 @@ export function buildFeedPayload(rows: Event[], filters: BotFeedFilters) {
     .filter((row) => (filters.includeHours && filters.audience !== "grown-ups" ? true : row.event_type !== "hours"))
     .filter((row) => (filters.free ? row.is_free : true))
     .filter((row) => (filters.keyword ? matchesKeyword(row, filters.keyword) : true))
+    .filter((row) => matchesCategory(row, filters.category ?? null))
     .map((row) => toPublicFeedEvent(row, filters.audience))
     .filter((row): row is BotFeedEvent => row !== null);
 
@@ -100,6 +102,7 @@ export function buildFeedPayload(rows: Event[], filters: BotFeedFilters) {
       free: filters.free,
       include_hours: filters.includeHours,
       audience: filters.audience,
+      category: filters.category ?? null,
     },
     pagination: {
       page: page.page,
